@@ -43,6 +43,25 @@ for i in 1 2 3 4 5 6; do
   [ -s "$A/Album/Lied 0$i.mp3" ] || { echo "  Album/Lied 0$i.mp3"; $F -f lavfi -i "sine=f=$((300 + i * 40)):d=20" -metadata artist=Band -metadata album=Testalbum -metadata title="Lied $i" -metadata track=$i -c:a libmp3lame -q:a 4 "$A/Album/Lied 0$i.mp3"; }
 done
 
+# Lossless: echte und „falsche“ FLAC-Dateien für die Verlustfrei-Prüfung (rosa Rauschen reicht bis oben, MP3 schneidet bei 16 bis 20 kHz ab)
+mkdir -p "$A/Lossless"; LL="$A/Lossless"
+if [ ! -s "$LL/echt.flac" ]; then
+  echo "  Lossless/*.flac"
+  $F -f lavfi -i "anoisesrc=color=pink:amplitude=0.4:sample_rate=44100:duration=20" -ac 2 -sample_fmt s16 -c:a flac "$LL/echt.flac"
+  $F -i "$LL/echt.flac" -c:a libmp3lame -b:a 128k "$T/ll128.mp3" && $F -i "$T/ll128.mp3" -c:a flac "$LL/aus-mp3-128.flac"
+  $F -i "$LL/echt.flac" -c:a libmp3lame -b:a 320k "$T/ll320.mp3" && $F -i "$T/ll320.mp3" -c:a flac "$LL/aus-mp3-320.flac"
+  $F -i "$LL/echt.flac" -c:a libmp3lame -b:a 192k -f mp3 "$LL/umbenannt.flac"
+  $F -i "$LL/echt.flac" -ar 96000 -c:a flac "$LL/hochgerechnet-96k.flac"
+  $F -i "$LL/echt.flac" -sample_fmt s32 -bits_per_raw_sample 24 -c:a flac "$LL/bittiefe-24-nur-16.flac"
+  python3 - "$LL" <<'PY'
+import sys
+d = sys.argv[1]
+b = bytearray(open(d + "/echt.flac", "rb").read())
+for i in range(len(b) // 2, len(b) // 2 + 300): b[i] ^= 0x5A
+open(d + "/kaputt.flac", "wb").write(b)
+PY
+fi
+
 # Sehr langer Name (Namensliste: der ganze Name muss sichtbar sein)
 want "Hellsing Ultimate (2006) - S01E01 - Hellsing I [Bluray-1080p][DTS 5.1][x265][10bit]-GRUPPE.mkv" && cp "$A/hint.mkv" "$A/Hellsing Ultimate (2006) - S01E01 - Hellsing I [Bluray-1080p][DTS 5.1][x265][10bit]-GRUPPE.mkv"
 

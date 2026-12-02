@@ -1,5 +1,18 @@
 # Änderungen
 
+## 0.5.11 – 2026-12-02
+
+**Neu: „Verlustfrei prüfen“ (Audio) mit Spektrogrammen**
+- In der Audio-Ansicht gibt es die Karte „Verlustfrei prüfen“. Auf Knopfdruck (nie von selbst) prüft der Server die gewählten FLAC-/WAV-/AIFF-/APE-/WV-Dateien, ohne etwas zu verändern. Je Datei eine Ampel mit Begründung: in Ordnung, auffällig, vermutlich nicht verlustfrei, nicht verlustfrei, beschädigt
+- **Sicher erkannt:** eine umbenannte MP3/AAC-Datei (Endung `.flac`, innen verlustbehaftet), beschädigte oder abgeschnittene Dateien (der Ton wird dekodiert und mit der MD5-Prüfsumme im FLAC-Kopf verglichen, dazu die Zahl der Samples) und **hochgeschraubte Bittiefe** („24 Bit“, aber nur 16 Bit Inhalt)
+- **Geschätzt aus dem Spektrum (nur ein Hinweis, kein Beweis):** scharfer Abbruch bei 15 bis 20 kHz (typischer Tiefpass von MP3/AAC, mit Schätzung der Bitrate) und eine nur hochgerechnete Abtastrate (z. B. 96 kHz, aber nichts über 22 kHz)
+- **Fenster mit Spektrogramm:** Frequenz über Zeit mit Farbskala, einer Linie am Abbruch, einer schraffierten Fläche „Hier müsste noch Signal sein“ und der Obergrenze der Datei; dazu das mittlere Spektrum mit den typischen Grenzen von MP3 (128, 192, 320 kbit/s) und dem Abfall in dB, eine Leiste für die Bittiefe (Container und wirklich genutzt) und eine Erklärung in Worten, warum die Datei auffällt. Dateien, die nicht verlustfrei sind, lassen sich aus der Liste nehmen; der Hinweis „Umwandeln verschlechtert sie weiter“ steht dabei
+- Die Grenzen stehen ehrlich im Text: alte Band- und Schallplattenaufnahmen, Hörbücher und manche Klassik-Masters können fälschlich auffallen, ein MP3 mit 320 kbit/s ist kaum zu erkennen
+- Server: neues Paket `internal/lossless` (FLAC-Kopf, Dekodieren über ffmpeg, MD5, FFT, Abbruch-Erkennung) und die Endpunkte `/api/lossless/start|{id}|{id}/{n}|{id}/cancel` (Lauf im Hintergrund, zwei Dateien gleichzeitig, abbrechbar)
+
+**Tests**
+- Go-Tests mit erzeugten Dateien (echtes FLAC, MP3 mit 128/192 kbit/s als FLAC, umbenannte MP3, 96 kHz hochgerechnet, 24 Bit mit 16 Bit Inhalt, beschädigt, abgeschnitten, WAV) und Prüfungen der Erkennung an künstlichen Spektren; neue Oberflächenprüfung `ui-check-lossless.js` in allen fünf Ansichten; die Testmedien enthalten den Ordner `Lossless/`
+
 ## 0.5.10 – 2026-11-27
 
 **Neu: Musik als Album (ein Auftrag für alle Lieder eines Starts)**

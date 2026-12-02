@@ -1101,3 +1101,37 @@ dialog.libdlg{width:min(620px,100vw)}
 .sval{fill:var(--text);font-size:9.5px}
 .slab{fill:var(--muted);font-size:10px}
 .savedhistdetail{color:var(--text);min-height:1.4em;overflow-wrap:anywhere}
+
+/* Verlustfrei prüfen (Audio): Karte, Liste und Fenster mit Spektrogramm */
+.lossbox{display:grid;gap:10px;min-width:0}
+.lossrows{display:grid;gap:0;border:1px solid var(--line);border-radius:var(--r)}
+.lossrow{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:4px 12px;align-items:center;padding:9px 12px;border-bottom:1px solid color-mix(in srgb,var(--line) 60%,transparent);min-width:0}
+.lossrow:last-child{border-bottom:0}
+.lossmain{display:flex;gap:8px;align-items:center;min-width:0;grid-column:1}
+.lossname{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0}
+.losssum{grid-column:1}
+.lossbtns{grid-column:2;grid-row:1 / span 2;display:flex;gap:6px;flex-wrap:wrap;justify-content:flex-end}
+.lossrow>.lossname{grid-column:1}.lossrow>.lossstate{grid-column:2}
+.lossbar{width:120px;height:6px}
+.losschip.sus{border-color:#ff9a3d99;color:#ff9a3d}
+.lossnote{border-left:3px solid var(--warn);padding:6px 10px;background:color-mix(in srgb,var(--warn) 8%,transparent);border-radius:0 var(--r) var(--r) 0}
+dialog.lossdlg{width:min(940px,100vw)}
+.lossdlg .wizbox{gap:0;padding:0}
+.lossh{display:flex;gap:10px;align-items:center;min-width:0;flex-wrap:wrap}
+.lossfile{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0;font-size:14px;font-weight:600}
+.lossdlg .libdlgh{justify-content:space-between;gap:10px}
+.lossbody{gap:10px}
+.lossfinds{display:grid;gap:8px}
+.lossfind{border:1px solid var(--line);border-left-width:4px;border-radius:var(--r);padding:8px 12px}
+.lossfind p{margin:4px 0 0}
+.lossfind.lvl-ok{border-left-color:var(--ok)}.lossfind.lvl-hint{border-left-color:var(--warn)}.lossfind.lvl-suspect{border-left-color:#ff9a3d}.lossfind.lvl-fake,.lossfind.lvl-broken{border-left-color:var(--bad)}
+.losssec{margin:10px 0 0;font-size:12px;letter-spacing:.1em;text-transform:uppercase;color:var(--muted);font-weight:600}
+.losscvbox{width:100%;min-width:0}
+.losscv{display:block;width:100%;height:auto;border-radius:var(--r);border:1px solid var(--line)}
+.bitrow{display:flex;gap:2px;margin:4px 0}
+.bitcell{flex:1;max-width:22px;height:16px;border:1px solid var(--line);border-radius:3px;background:repeating-linear-gradient(135deg,transparent 0 3px,color-mix(in srgb,var(--muted) 35%,transparent) 3px 4px)}
+.bitcell.used{background:var(--accent);border-color:var(--accent)}
+@media(max-width:700px){
+  dialog.lossdlg{height:100dvh;border-radius:0}
+  .lossrow{grid-template-columns:minmax(0,1fr)}.lossbtns,.lossrow>.lossstate{grid-column:1;grid-row:auto;justify-content:flex-start}
+}

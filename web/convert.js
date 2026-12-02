@@ -5,6 +5,7 @@ import { qCurrent, qSetStage } from './crf.js';
 import { EXISTS_HINT, VSTEPS, applySteps, vGo } from './flow.js';
 import { icon } from './icons.js';
 import { LIB, LIBUI } from './library.js';
+import { lossAvailable, lossBody, lossSummaryText } from './lossless.js';
 import { Q } from './quality.js';
 import { cleanRules, nameRules } from './rename.js';
 import { fill, h, setField } from './settings.js';
@@ -346,6 +347,7 @@ function cvAudioTable(items) {
   const plainName = !$('#pattern').value.trim() && !cleanRules(nameRules()).length && !$('#suffix').value;
   const nameSum = 'Name ' + (plainName ? 'bleibt' : 'wird angepasst') + ' · ' + cvDestText() + ' · ' + srcFate();
   return [cvWarnings(null, null, items), cvColHead(), cvCard('audio', 'audio', 'Audio-Datei', 'cardAudioFile', items.length === 1 ? 'Vorher → Nachher' : items.length + ' Dateien', rows),
+    lossAvailable(items) ? cvCard('loss', 'shield', 'Verlustfrei prüfen', 'cardLoss', lossSummaryText(items), null, {id: 'loss', open: false, body: lossBody(items)}) : null,
     cvCard('name', 'file', 'Name & Ziel', 'cardName', nameSum, null, {id: 'name', open: ($('#outMode').value === 'custom' && !$('#outDir').value.trim()) || $('#deleteSource').checked, body: cvDestBody(S.files.audio)}),
     cvCard('check', 'shield', 'Prüfen', 'tileCheck', cvCheckText().replace(/^./, c => c.toUpperCase()), null, {id: 'check', open: false, body: cvCheckBody()})];
 }
