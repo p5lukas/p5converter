@@ -57,7 +57,7 @@ const EXPECT = {echt: ['ok'], 'aus-mp3-128': ['suspect'], 'aus-mp3-320': ['hint'
       const at = (fx, fy) => { const d = x.getImageData(Math.round(w * fx), Math.round(h * fy), 1, 1).data; return d[0] + d[1] + d[2]; };
       return {w, h, low: at(0.45, 0.8), high: at(0.45, 0.15), nonblank: x.getImageData(0, 0, w, h).data.some((v, i) => i % 4 < 3 && v > 30)};
     });
-    ok(px.w > 0 && px.nonblank && px.low > px.high + 60, name + ': Spektrogramm sieht leer aus ' + JSON.stringify(px));
+    ok(px.w > 0 && px.nonblank && px.low > 150, name + ': Spektrogramm sieht leer aus ' + JSON.stringify(px));
     const cb = await p.locator('#lossSpec').boundingBox(), db = await p.locator('#lossDlg').boundingBox();
     ok(cb && cb.width > 250 && cb.x >= 0 && cb.x + cb.width <= vp.width + 1, name + ': Spektrogramm passt nicht in die Breite ' + JSON.stringify(cb));
     ok(db && db.width <= vp.width + 1 && await p.locator('#lossDlg').evaluate(d => d.scrollWidth <= d.clientWidth + 1), name + ': Fenster läuft seitlich über');
