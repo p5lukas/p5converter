@@ -6,6 +6,7 @@ import { ic, icon } from './icons.js';
 import { INFO } from './info.js';
 import { LIBUI, libPick, libRender, libStart } from './library.js';
 import { checkAlerts } from './logs.js';
+import { wireLossless } from './lossless.js';
 import { matrixRain, rainBarsSync, rainOnDone } from './rain.js';
 import { cleanRules, nameRules, refreshNamePreview, syncNameUI, wireRename } from './rename.js';
 import { W, cfg, check, copyText, fill, h, openPresetDialog, renderPresetChips, route, savePresetFromDialog } from './settings.js';
@@ -868,7 +869,7 @@ function wire() {
   $('#scanFolder').onclick = libPick;
   $('#concV').onchange = () => api('/api/concurrency', {kind: 'video', n: +$('#concV').value});
   $('#concA').onchange = () => api('/api/concurrency', {kind: 'audio', n: +$('#concA').value});
-  wireVerify(); wireCrf(); wireConvert();
+  wireVerify(); wireCrf(); wireConvert(); wireLossless();
   $('#hwRedetect').onclick = async () => { await api('/api/hw/detect', {}); S.info.hw.done = false; S.info.hw.backends = []; renderHwCard(); setTimeout(loadInfo, 800); };
 }
 export function outModeUI() {

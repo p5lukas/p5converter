@@ -1,5 +1,11 @@
 [
   {
+    "id": "v0511-verlustfrei-pruefen",
+    "version": "0.5.11",
+    "title": "Version 0.5.11: Verlustfrei prüfen",
+    "text": "In der Audio-Ansicht prüft die neue Karte „Verlustfrei prüfen“ auf Knopfdruck, ob FLAC-Dateien wirklich verlustfrei sind: umbenannte MP3, beschädigte Dateien, falsche Bittiefe und ein MP3-Abbruch im Spektrum, mit Spektrogramm und Erklärung."
+  },
+  {
     "id": "v0510-album-schnelltest-statistik",
     "version": "0.5.10",
     "title": "Version 0.5.10: Alben, Schnelltest, Monatsgrafik",

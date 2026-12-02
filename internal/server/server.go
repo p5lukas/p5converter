@@ -52,6 +52,7 @@ type Server struct {
 	libCache    *libCache  // Merker des Ordner-Scans
 	clips       clipStore  // Probeclips (Vergleich von Einstellungen an einem kurzen Ausschnitt)
 	bench       benchStore // Encoder-Schnelltest (Einstellungen → Hardware)
+	loss        lossStore  // „Verlustfrei prüfen“ (Audio)
 }
 
 func New(build version.Info, t ffmpeg.Tools, roots []string, concurrency int, configDir string) *Server {
@@ -196,6 +197,10 @@ func (s *Server) Handler() http.Handler {
 			httpErr(w, 400, "action muss resume oder discard sein")
 		}
 	})
+	mux.HandleFunc("POST /api/lossless/start", s.lossStart)
+	mux.HandleFunc("GET /api/lossless/{id}", s.lossGet)
+	mux.HandleFunc("GET /api/lossless/{id}/{n}", s.lossDetail)
+	mux.HandleFunc("POST /api/lossless/{id}/cancel", s.lossCancel)
 	mux.HandleFunc("POST /api/bench/start", s.benchStart)
 	mux.HandleFunc("GET /api/bench/last", s.benchLast)
 	mux.HandleFunc("GET /api/bench/{id}", s.benchGet)
