@@ -57,7 +57,7 @@ func (s *Server) submit(w http.ResponseWriter, r *http.Request) {
 			httpErr(w, 400, err.Error())
 			return
 		}
-		if miss := req.Video.Enhance.Missing(s.flt); len(miss) > 0 {
+		if miss := s.missingFilters(req.Video.Enhance); len(miss) > 0 {
 			httpErr(w, 400, "Dein ffmpeg kann das nicht: Filter fehlt ("+strings.Join(miss, ", ")+"). Die Option bitte ausschalten.")
 			return
 		}

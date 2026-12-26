@@ -15,6 +15,7 @@ import (
 	"runtime"
 	"strconv"
 	"strings"
+	"time"
 )
 
 type Tools struct {
@@ -71,16 +72,22 @@ func (t Tools) Version() string {
 // Filters returns the set of filter names this ffmpeg build has (e.g. zscale, tonemap, nlmeans); empty when ffmpeg cannot be asked.
 func (t Tools) Filters() map[string]bool {
 	set := map[string]bool{}
-	out, err := proc.Command(t.FFmpeg, "-hide_banner", "-filters").Output()
-	if err != nil {
-		return set
-	}
-	sc := bufio.NewScanner(bytes.NewReader(out))
-	for sc.Scan() {
-		f := strings.Fields(sc.Text())
-		// " T.C name  A->V  description": three flag characters, then the name
-		if len(f) >= 3 && len(f[0]) == 3 && strings.Contains(f[2], "->") {
-			set[f[1]] = true
+	// a failed call (busy machine, ffmpeg still starting) is tried again, so one hiccup does not switch the picture options off
+	for try := 0; try < 3 && len(set) == 0; try++ {
+		if try > 0 {
+			time.Sleep(300 * time.Millisecond)
+		}
+		out, err := proc.Command(t.FFmpeg, "-hide_banner", "-filters").Output()
+		if err != nil {
+			continue
+		}
+		sc := bufio.NewScanner(bytes.NewReader(out))
+		for sc.Scan() {
+			f := strings.Fields(sc.Text())
+			// " T.C name  A->V  description": three flag characters, then the name
+			if len(f) >= 3 && len(f[0]) == 3 && strings.Contains(f[2], "->") {
+				set[f[1]] = true
+			}
 		}
 	}
 	return set

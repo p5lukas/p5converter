@@ -351,7 +351,7 @@ func (s *Server) clipVariant(ctx context.Context, run *ClipRun, i int, v ClipVar
 		fail(err.Error())
 		return
 	}
-	if miss := v.Video.Enhance.Missing(s.flt); len(miss) > 0 {
+	if miss := s.missingFilters(v.Video.Enhance); len(miss) > 0 {
 		fail("Filter fehlt im ffmpeg: " + strings.Join(miss, ", "))
 		return
 	}

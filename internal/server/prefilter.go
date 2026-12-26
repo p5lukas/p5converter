@@ -16,8 +16,17 @@ import (
 )
 
 // enhanceAvail tells the UI which picture options this ffmpeg can do (an option whose filter is missing is not offered).
+// missingFilters names the filters of e that this ffmpeg lacks. When the list of filters could not be read at all, nothing is
+// reported missing: ffmpeg itself then says so with its own message, instead of every option being refused for good.
+func (s *Server) missingFilters(e build.Enhance) []string {
+	if len(s.flt) == 0 {
+		return nil
+	}
+	return e.Missing(s.flt)
+}
+
 func (s *Server) enhanceAvail() map[string]bool {
-	ok := func(e build.Enhance) bool { return len(e.Missing(s.flt)) == 0 }
+	ok := func(e build.Enhance) bool { return len(s.missingFilters(e)) == 0 }
 	return map[string]bool{
 		"crop":         ok(build.Enhance{Crop: true}),
 		"deint":        ok(build.Enhance{Deint: "auto"}),
@@ -82,7 +91,7 @@ func (s *Server) prefilterPreview(w http.ResponseWriter, r *http.Request) {
 		httpErr(w, 400, err.Error())
 		return
 	}
-	if miss := req.Enhance.Missing(s.flt); len(miss) > 0 {
+	if miss := s.missingFilters(req.Enhance); len(miss) > 0 {
 		httpErr(w, 400, "Dein ffmpeg kann das nicht: Filter fehlt ("+strings.Join(miss, ", ")+")")
 		return
 	}

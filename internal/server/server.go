@@ -47,7 +47,7 @@ type Server struct {
 	ShowWindow  func()   // set in the Windows app: a second start asks the running one to show its window
 	uiOnce      sync.Once
 	enc         map[string]bool
-	flt         map[string]bool // filters of the ffmpeg build (crop, nlmeans, zscale …)
+	flt         map[string]bool // filters of the ffmpeg build (crop, nlmeans, zscale …); empty = could not be asked
 	ffver       string
 	lib         libraryScans
 	libCache    *libCache  // Merker des Ordner-Scans
