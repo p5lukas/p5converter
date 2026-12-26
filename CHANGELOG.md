@@ -1,5 +1,26 @@
 # Änderungen
 
+## 0.5.12 – 2026-12-26
+
+**Neu: „Bild verbessern“ (Video, Konvertieren-Seite)**
+- Neue Karte mit allem, was das Bild vor oder beim Kodieren besser macht. **Alles ist standardmäßig aus.** Die Ansicht „Einfach“ zeigt sechs Zeilen mit je einer Erklärung (i), „Profi“ zusätzlich die einzelnen x265-Werte (Wahl je Gerät).
+- **Datei untersuchen:** beim Öffnen der Karte misst der Server die erste Datei (kurze ffmpeg-Läufe an mehreren Stellen) und sagt, was sich lohnt: schwarze Ränder („spart 28 %“), Zeilensprung oder Telecine, HDR. Die Funde stehen als Empfehlung an der passenden Zeile.
+- **Schwarze Ränder entfernen** (`cropdetect`): geschnitten wird nur, was an allen Stellen schwarz ist; jede Datei eines Stapels wird einzeln gemessen. Sehr dunkle Filme werden nicht zerschnitten.
+- **Zeilensprung beheben:** erkennt mit `idet` Zeilensprung (→ `bwdif`), Telecine (→ `fieldmatch` + `decimate`, 23,976 Bilder/s) oder Vollbilder (nichts). Sagt die Datei „progressiv“, muss die Messung fast sicher sein, sonst bleibt alles unverändert.
+- **Rauschen mindern:** leicht / mittel (`hqdn3d`), stark (`nlmeans`, langsam). **Verläufe glätten** (`deband`, in 10 Bit). **HDR in SDR umrechnen** (`zscale` + `tonemap`, Ausgabe BT.709); bei Dateien ohne HDR wird die Option mit Hinweis ausgelassen.
+- **x265-Feintuning „Realfilm“ und „Anime“** (nur H.265 auf der CPU) nach den erprobten Werten aus den Encoding-Notizen: 10 Bit, SAO aus, Deblocking, AQ-Modus 3, `qg-size 16`, `weightb`, `rc-lookahead 80`, `ipratio`/`pbratio`, Chroma-Offsets, `fades`, `repeat-headers`; Anime mit Tuning „animation“. Bei schnelleren Stufen als „Langsam“ gibt es einen Hinweis und `psy-rd` wird auf 1 begrenzt. Hardware-Encoder kennen diese Werte nicht: dort wird das Feintuning mit Hinweis ausgelassen.
+- **Profi:** `psy-rd`, `psy-rdoq`, AQ-Stärke, Deblocking und eine freie Liste weiterer x265-Parameter; die Zeile, die an x265 geht, wird angezeigt. Die freie Liste lässt nur bekannte, ungefährliche Namen zu (keine Dateipfade, keine Thread-Einstellungen).
+- **Vorschau mit deiner Datei:** Vorher/Nachher an einer wählbaren Stelle mit denselben Filtern und derselben Reihenfolge wie bei der Umwandlung (optional vergrößert, damit Rauschen, Stufen und Kämme sichtbar werden).
+- **Erklärungen mit Beispielbildern** zu jeder Option (nachgestellte Bilder, erzeugt mit `tools/make-examples.py`, ehrlich als Beispiel gekennzeichnet).
+- **Probeclip** nimmt die Bildoptionen mit und schlägt beim H.265-CPU-Encoder „mit/ohne Feintuning“ zum Vergleichen vor; „Diese nehmen“ übernimmt auch die Bildoptionen. Bei Zuschnitt wird die Quelle für SSIM/PSNR gleich zugeschnitten.
+- **10-Bit-Vorschlag** bei H.265 auf der CPU (Hinweis mit „10 Bit nehmen“, kein Zwang). **CRF-Faustregeln** (18–22, ein Punkt ≈ 10–15 %) in der Erklärung der Qualität.
+- Optionen, deren Filter das ffmpeg nicht kann, werden gesperrt angezeigt; der Server lehnt sie mit klarer Meldung ab. Mit Hardware-Decoding laufen die Filter über „Bilder zurück in den Arbeitsspeicher“ (die reine GPU-Kette entfällt dann).
+- Voreinstellungen speichern die neuen Felder; ältere Voreinstellungen schalten sie aus. Am Auftrag steht, was entschieden wurde („Schwarze Ränder entfernt: 1920×800 statt 1920×1080“).
+- Server: neues Paket `internal/prefilter`, Endpunkte `/api/prefilter` und `/api/prefilter/preview`, `/api/info` meldet `enhance` (was dieses ffmpeg kann) und die x265-Bündel.
+
+**Tests**
+- Go-Tests mit echtem ffmpeg für jede Option (Ränder, Zeilensprung, Telecine, HDR, Rauschen, Verläufe, Feintuning), für die Prüfliste der x265-Werte, die Auftragsläufe und die API; `tools/ui-check-enhance.js` in allen fünf Ansichten.
+
 ## 0.5.11 – 2026-12-02
 
 **Neu: „Verlustfrei prüfen“ (Audio) mit Spektrogrammen**

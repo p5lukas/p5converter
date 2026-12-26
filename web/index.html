@@ -268,6 +268,14 @@
         </label>
       </div>
       <label class="check" id="vHwDecRow"><input type="checkbox" id="vHwDec" checked> Hardware-Decoding nutzen (fällt bei Fehler automatisch zurück)</label>
+      <!-- Bild verbessern (web/enhance.js): alles aus, bis es gewählt wird -->
+      <div id="enhFields">
+        <select id="vFine"><option value="">Aus</option><option value="film">Realfilm</option><option value="anime">Anime</option></select>
+        <input type="checkbox" id="vCrop"><input type="checkbox" id="vDeint">
+        <select id="vDenoise"><option value="">Aus</option><option value="light">Leicht</option><option value="medium">Mittel</option><option value="strong">Stark</option></select>
+        <input type="checkbox" id="vDeband"><input type="checkbox" id="vTonemap">
+        <input id="vPsyRd"><input id="vPsyRdoq"><input id="vAq"><input id="vDeblock"><input id="vX265">
+      </div>
 
     </div>
       
@@ -313,6 +321,7 @@
 
 <dialog id="clipDlg" class="wizdlg clipdlg"><div class="dlg wizbox" id="clipBox"></div></dialog>
 <dialog id="lossDlg" class="wizdlg lossdlg" aria-label="Verlustfrei-Prüfung: Details"></dialog>
+<dialog id="enhDlg" class="wizdlg enhdlg" aria-label="Bild verbessern: Vorschau mit deiner Datei"></dialog>
 <dialog id="libDlg" class="wizdlg libdlg" aria-label="Filter für Ordner prüfen"><div class="dlg wizbox" id="libDlgBox"></div></dialog>
 
 <dialog id="presetDlg">

@@ -79,3 +79,39 @@ func TestClipCompare(t *testing.T) {
 		t.Errorf("Pfad im Bildnamen wurde nicht abgelehnt")
 	}
 }
+
+// Probeclip mit Bildoptionen: die schwarzen Ränder werden im Ausschnitt gefunden und abgeschnitten, und der Vergleich mit der Quelle schneidet
+// die Quelle gleich zu (sonst wäre das Bild „anders“, obwohl nur die Balken fehlen).
+func TestClipWithCrop(t *testing.T) {
+	dir := t.TempDir()
+	_, ts := newTestServer(t, []string{dir})
+	src := filepath.Join(dir, "balken.mkv")
+	if out, err := exec.Command("ffmpeg", "-v", "error", "-y", "-f", "lavfi", "-i", "testsrc=size=320x180:rate=12:duration=8", "-vf", "drawbox=0:0:320:30:black:fill,drawbox=0:150:320:30:black:fill",
+		"-c:v", "libx264", "-preset", "ultrafast", "-crf", "12", "-pix_fmt", "yuv420p", src).CombinedOutput(); err != nil {
+		t.Skip("kein Testvideo: " + string(out))
+	}
+	v := func(e map[string]any) map[string]any {
+		return map[string]any{"label": "x", "video": map[string]any{"codec": "h264", "backend": "cpu", "crf": 18, "preset": "veryfast", "enhance": e}}
+	}
+	resp := post(t, ts, "/api/clip", map[string]any{"path": src, "seconds": 4, "variants": []any{v(map[string]any{"crop": true}), v(map[string]any{"denoise": "extrem"})}}, nil)
+	var started struct{ ID string }
+	json.NewDecoder(resp.Body).Decode(&started)
+	var run ClipRun
+	for i := 0; i < 300; i++ {
+		getJSON(t, ts, "/api/clip/"+started.ID, &run)
+		if run.Status != "läuft" {
+			break
+		}
+		time.Sleep(200 * time.Millisecond)
+	}
+	if run.Status != "fertig" || len(run.Variants) != 2 {
+		t.Fatalf("Lauf: %q %s", run.Status, run.Error)
+	}
+	c := run.Variants[0]
+	if c.Status != "fertig" || len(c.Notes) == 0 || c.SSIM < 0.95 {
+		t.Errorf("Zuschnitt: %+v", c)
+	}
+	if run.Variants[1].Status != "fehler" {
+		t.Errorf("falsche Stufe sollte als Fehler gemeldet werden: %+v", run.Variants[1])
+	}
+}

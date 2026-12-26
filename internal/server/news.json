@@ -1,5 +1,11 @@
 [
   {
+    "id": "v0512-bild-verbessern",
+    "version": "0.5.12",
+    "title": "Version 0.5.12: Bild verbessern",
+    "text": "Neue Karte „Bild verbessern“ beim Konvertieren von Video: schwarze Ränder entfernen, Zeilensprung beheben, Rauschen mindern, Verläufe glätten, HDR in SDR umrechnen und x265-Feintuning für Realfilm und Anime. Alles ist aus, bis du es wählst. Das Programm untersucht deine Datei und sagt, was sich lohnt; eine Vorschau zeigt Vorher und Nachher mit deiner Datei. Dazu eine Ansicht „Einfach“ und eine „Profi“ mit den einzelnen x265-Werten, und Erklärungen mit Beispielbildern."
+  },
+  {
     "id": "v0511-verlustfrei-pruefen",
     "version": "0.5.11",
     "title": "Version 0.5.11: Verlustfrei prüfen",

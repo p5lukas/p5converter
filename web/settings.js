@@ -65,8 +65,11 @@ function applyCfg() {
 // ---------- Voreinstellungen ----------
 export const PRESET_FIELDS = {
   audio: ['aFormat', 'aMode', 'aQuality', 'aBitrate', 'aFlac', 'aWav', 'aRate', 'aCh', 'aCover', 'pattern', 'suffix', 'renRules'],
-  video: ['vContainer', 'vCodec', 'vBackend', 'vCrf', 'vQuality', 'vPreset', 'vDepth', 'vHeight', 'vHwDec', 'vAudioMode', 'vAudioCodec', 'vAudioKbps', 'vSubMode', 'vTrkRules', 'pattern', 'suffix', 'renRules'],
+  video: ['vContainer', 'vCodec', 'vBackend', 'vCrf', 'vQuality', 'vPreset', 'vDepth', 'vHeight', 'vHwDec', 'vAudioMode', 'vAudioCodec', 'vAudioKbps', 'vSubMode', 'vTrkRules', 'pattern', 'suffix', 'renRules',
+    'vFine', 'vCrop', 'vDeint', 'vDenoise', 'vDeband', 'vTonemap', 'vPsyRd', 'vPsyRdoq', 'vAq', 'vDeblock', 'vX265'],
 };
+// Bild verbessern: Grundwerte (alles aus). Eine Voreinstellung ohne diese Felder (älter als 0.5.12) schaltet sie aus, statt die zuletzt gewählten zu behalten.
+export const ENH_OFF = {vFine: '', vCrop: false, vDeint: false, vDenoise: '', vDeband: false, vTonemap: false, vPsyRd: '', vPsyRdoq: '', vAq: '', vDeblock: '', vX265: ''};
 // diese Felder hängen von anderen ab (Optionen werden erst nach dem ersten Durchgang neu aufgebaut)
 const LATE_FIELDS = ['vBackend', 'aMode', 'aQuality', 'aBitrate'];
 
@@ -83,6 +86,7 @@ export function setField(k, v) {
 }
 export function applyPreset(p) {
   const v = p.values || {};
+  if (p.world === 'video') Object.entries(ENH_OFF).forEach(([k, x]) => { if (!(k in v)) setField(k, x); });
   Object.entries(v).filter(([k]) => !LATE_FIELDS.includes(k)).forEach(([k, x]) => setField(k, x));
   refreshAudioUI(); refreshVideoUI();
   Object.entries(v).filter(([k]) => LATE_FIELDS.includes(k)).forEach(([k, x]) => setField(k, x));
@@ -112,6 +116,9 @@ export function describePreset(p) {
       if (v.vQuality && v.vQuality !== 'custom') o.push(Q.stageName(v.vQuality)); else if (v.vCrf != null) o.push('CRF ' + v.vCrf);
       if (v.vPreset && SPEED_NAME[v.vPreset]) o.push(SPEED_NAME[v.vPreset]);
       if (String(v.vDepth) === '10') o.push('10 Bit');
+      if (v.vFine) o.push('Feintuning ' + (v.vFine === 'anime' ? 'Anime' : 'Realfilm'));
+      const enh = [v.vCrop && 'Ränder', v.vDeint && 'Zeilensprung', v.vDenoise && 'Rauschen', v.vDeband && 'Verläufe', v.vTonemap && 'HDR→SDR'].filter(Boolean);
+      if (enh.length) o.push('Bild: ' + enh.join(', '));
       if (v.vHeight != null && String(v.vHeight) !== '0') o.push(v.vHeight + 'p');
       if (v.vBackend && v.vBackend !== 'auto') o.push(v.vBackend === 'cpu' ? 'CPU' : (BACKEND_FULL[v.vBackend] || v.vBackend));
     }
