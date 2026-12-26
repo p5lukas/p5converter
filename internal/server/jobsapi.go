@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"path/filepath"
+	"strings"
 
 	"github.com/p5lukas/p5converter/internal/build"
 	"github.com/p5lukas/p5converter/internal/jobs"
@@ -48,6 +49,16 @@ func (s *Server) submit(w http.ResponseWriter, r *http.Request) {
 		}
 		if req.Output.Dir == "" && len(s.Roots) > 0 && !s.allowed(filepath.Dir(req.Items[i].Path)) {
 			httpErr(w, 403, "Zielordner nicht erlaubt")
+			return
+		}
+	}
+	if req.Kind == "video" && req.Video.Codec != "copy" {
+		if err := req.Video.Enhance.Validate(); err != nil {
+			httpErr(w, 400, err.Error())
+			return
+		}
+		if miss := req.Video.Enhance.Missing(s.flt); len(miss) > 0 {
+			httpErr(w, 400, "Dein ffmpeg kann das nicht: Filter fehlt ("+strings.Join(miss, ", ")+"). Die Option bitte ausschalten.")
 			return
 		}
 	}

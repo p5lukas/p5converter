@@ -68,6 +68,24 @@ func (t Tools) Version() string {
 	return strings.TrimSpace(line)
 }
 
+// Filters returns the set of filter names this ffmpeg build has (e.g. zscale, tonemap, nlmeans); empty when ffmpeg cannot be asked.
+func (t Tools) Filters() map[string]bool {
+	set := map[string]bool{}
+	out, err := proc.Command(t.FFmpeg, "-hide_banner", "-filters").Output()
+	if err != nil {
+		return set
+	}
+	sc := bufio.NewScanner(bytes.NewReader(out))
+	for sc.Scan() {
+		f := strings.Fields(sc.Text())
+		// " T.C name  A->V  description": three flag characters, then the name
+		if len(f) >= 3 && len(f[0]) == 3 && strings.Contains(f[2], "->") {
+			set[f[1]] = true
+		}
+	}
+	return set
+}
+
 // Encoders returns the set of encoder names compiled into ffmpeg.
 func (t Tools) Encoders() map[string]bool {
 	set := map[string]bool{}
@@ -86,23 +104,29 @@ func (t Tools) Encoders() map[string]bool {
 }
 
 type Stream struct {
-	Index       int    `json:"index"`
-	Type        string `json:"type"` // video, audio, subtitle, attachment, data
-	Codec       string `json:"codec"`
-	Profile     string `json:"profile,omitempty"`
-	Lang        string `json:"lang,omitempty"`
-	Title       string `json:"title,omitempty"`
-	Channels    int    `json:"channels,omitempty"`
-	Layout      string `json:"layout,omitempty"`
-	Width       int    `json:"width,omitempty"`
-	Height      int    `json:"height,omitempty"`
-	PixFmt      string `json:"pixFmt,omitempty"`
-	BitDepth    int    `json:"bitDepth,omitempty"`
-	BitRate     int64  `json:"bitRate,omitempty"`
-	SampleRate  int    `json:"sampleRate,omitempty"`
-	Default     bool   `json:"default,omitempty"`
-	Forced      bool   `json:"forced,omitempty"`
-	AttachedPic bool   `json:"attachedPic,omitempty"`
+	Index    int    `json:"index"`
+	Type     string `json:"type"` // video, audio, subtitle, attachment, data
+	Codec    string `json:"codec"`
+	Profile  string `json:"profile,omitempty"`
+	Lang     string `json:"lang,omitempty"`
+	Title    string `json:"title,omitempty"`
+	Channels int    `json:"channels,omitempty"`
+	Layout   string `json:"layout,omitempty"`
+	Width    int    `json:"width,omitempty"`
+	Height   int    `json:"height,omitempty"`
+	PixFmt   string `json:"pixFmt,omitempty"`
+	// Color*: how the colours are tagged in the file (ffprobe names, e.g. smpte2084, bt2020nc, tv); FieldOrder: progressive, tt, bb, tb, bt.
+	ColorTransfer  string `json:"colorTransfer,omitempty"`
+	ColorSpace     string `json:"colorSpace,omitempty"`
+	ColorPrimaries string `json:"colorPrimaries,omitempty"`
+	ColorRange     string `json:"colorRange,omitempty"`
+	FieldOrder     string `json:"fieldOrder,omitempty"`
+	BitDepth       int    `json:"bitDepth,omitempty"`
+	BitRate        int64  `json:"bitRate,omitempty"`
+	SampleRate     int    `json:"sampleRate,omitempty"`
+	Default        bool   `json:"default,omitempty"`
+	Forced         bool   `json:"forced,omitempty"`
+	AttachedPic    bool   `json:"attachedPic,omitempty"`
 	// Frames/Bytes: size of the track from the MKV statistics tags (NUMBER_OF_FRAMES/NUMBER_OF_BYTES; 0 = unknown).
 	// For subtitles frames = number of lines; used to guess forced subtitles by their size.
 	Frames int64 `json:"frames,omitempty"`
@@ -131,6 +155,11 @@ type rawProbe struct {
 		Width         int               `json:"width"`
 		Height        int               `json:"height"`
 		PixFmt        string            `json:"pix_fmt"`
+		ColorTransfer string            `json:"color_transfer"`
+		ColorSpace    string            `json:"color_space"`
+		ColorPrim     string            `json:"color_primaries"`
+		ColorRange    string            `json:"color_range"`
+		FieldOrder    string            `json:"field_order"`
 		Channels      int               `json:"channels"`
 		ChannelLayout string            `json:"channel_layout"`
 		SampleRate    string            `json:"sample_rate"`
@@ -186,6 +215,7 @@ func (t Tools) Probe(ctx context.Context, path string) (*Info, error) {
 			st.Frames, st.Bytes = statTag(tags, "number_of_frames"), statTag(tags, "number_of_bytes")
 		}
 		if st.Type == "video" {
+			st.ColorTransfer, st.ColorSpace, st.ColorPrimaries, st.ColorRange, st.FieldOrder = s.ColorTransfer, s.ColorSpace, s.ColorPrim, s.ColorRange, s.FieldOrder
 			st.BitDepth = bitDepth(s.PixFmt, int(atoi(s.BitsPerRaw)))
 		}
 		// merge stream tags into file tags for audio-only files (mp3/ogg keep tags on the stream)

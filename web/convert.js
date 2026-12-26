@@ -2,6 +2,7 @@ import { $, BACKEND_FULL, S, api, encoderName, fmtSize, hwResult, infoBtn, openB
 import { CV, cvNameList, cvPopFill, cvPopPlace, cvRow, cvTrackRow } from './convert-tracks.js';
 import { openClip } from './clip.js';
 import { qCurrent, qSetStage } from './crf.js';
+import { enhAny, enhBody, enhSummary } from './enhance.js';
 import { EXISTS_HINT, VSTEPS, applySteps, vGo } from './flow.js';
 import { icon } from './icons.js';
 import { LIB, LIBUI } from './library.js';
@@ -252,6 +253,14 @@ const cvRulesSummary = items => {
   return (n ? n + (n === 1 ? ' Regel aktiv' : ' Regeln aktiv') : 'keine Regeln') + (trkHasPrefs() && r.usePrefs ? ' · Sprach-Wünsche an' : '');
 };
 
+// H.265 auf der CPU: 10 Bit sind fast immer besser (weniger Banding, oft etwas kleiner), auch bei 8-Bit-Quellen – als Vorschlag, nicht als Zwang
+function cvTenHint(srcD) {
+  if ($('#vCodec').value !== 'hevc' || resolveBackend().id !== 'cpu' || $('#vDepth').value === '10' || (srcD && srcD > 8)) return null;
+  const set = $('#vDepth').value === '8' ? 'Du hast 8 Bit gewählt. ' : '';
+  return h('div', {class: 'small cvhint good'}, icon('info'), ' ' + set + '10 Bit sind bei H.265 meist besser (weniger Stufen in Verläufen, oft etwas kleiner, ~15 % mehr Rechenzeit). Sehr alte Fernseher und Player können es nicht abspielen. ',
+    h('button', {type: 'button', class: 'small', onclick: () => cvSet('vDepth', '10')}, '10 Bit nehmen'), infoBtn('vDepth'));
+}
+
 // ---------- Video ----------
 function cvVideoTable(items) {
   const groups = CV.groups = cvGroups(items);
@@ -273,7 +282,7 @@ function cvVideoTable(items) {
   const facts = LIB.sourceFacts(items.map(it => ({f: it.f, info: it.info, size: it.f.size})), {audio: cvShortName, sub: cvShortName}), hint = copy ? null : LIB.convertHint(facts, $('#vCodec').value);
   vRows.push(cvRow('Video', cvVideoDesc(ex.info), h('div', {class: 'cvafter'}, cvSelect('vCodec', CV_CODEC, 'Video-Codec'), copy ? h('span', {class: 'muted small'}, 'Bild wird nicht neu kodiert') :
     [cvSelect('vHeight', {0: 'wie Quelle' + (srcH ? ' (' + srcH + 'p)' : '')}, 'Auflösung'), cvSelect('vDepth', {0: 'wie Quelle' + (srcD ? ' (' + srcD + ' Bit)' : '')}, 'Bit-Tiefe')]),
-    {cls: vch ? 'chg' : '', extra: hint ? [h('div', {class: 'small cvhint ' + (hint.tone || 'plain')}, icon(hint.tone === 'warn' ? 'warn' : 'info'), ' ', hint.text)] : null}));
+    {cls: vch ? 'chg' : '', extra: [hint ? h('div', {class: 'small cvhint ' + (hint.tone || 'plain')}, icon(hint.tone === 'warn' ? 'warn' : 'info'), ' ', hint.text) : null, cvTenHint(srcD)].filter(Boolean)}));
   vRows.push(cvRow('Container', CV_FORMAT(ex.info.format), h('div', {class: 'cvafter'}, cvSelect('vContainer', {mkv: 'MKV', mp4: 'MP4'}, 'Container')), {cls: CV_FORMAT(ex.info.format) !== $('#vContainer').value.toUpperCase() ? 'chg' : ''}));
   if (!copy) {
     const r = resolveBackend(), codec = $('#vCodec').value, avail = workingBackends(codec).map(id => BACKEND_FULL[id] || id);
@@ -311,6 +320,7 @@ function cvVideoTable(items) {
   const nameSum = 'Name ' + (plainName ? 'bleibt' : 'wird angepasst') + ' · ' + cvDestText() + ({rename: '', skip: ' · Datei da: überspringen', overwrite: ' · Datei da: überschreiben'}[$('#exists').value] || '') + ' · ' + srcFate();
   return [strip, gline, cvWarnings(null, g, items), cvColHead(),
     cvCard('video', 'video', 'Video', 'cardVideo', vsum, vRows, {id: 'video', open: true}),
+    copy ? null : cvCard('image', 'sparkle', 'Bild verbessern', 'cardImage', enhSummary(), null, {id: 'image', open: enhAny(), body: cvIsOpen('image', enhAny()) ? enhBody(items) : null}),
     cvCard('audio', 'wave', 'Ton', 'cardAudio', sumOf('audio', 'Tonspur', 'Tonspuren') + (nSug ? ' · ' + nSug + (nSug === 1 ? ' Vorschlag' : ' Vorschläge') : ''), aRows, {id: 'audio', open: attention('audio') || nSug > 0}),
     cvCard('subs', 'subs', 'Untertitel', 'cardSubs', sumOf('subtitle', 'Untertitel', 'Untertitel'), sRows, {id: 'subs', open: attention('subtitle')}),
     cvCard('rules', 'shield', 'Regeln', 'trkGlobal', cvRulesSummary(items), null, {id: 'rules', open: false, body: cvRulesBody(items)}),

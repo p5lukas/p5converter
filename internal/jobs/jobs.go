@@ -21,6 +21,7 @@ import (
 	"github.com/p5lukas/p5converter/internal/ffmpeg"
 	"github.com/p5lukas/p5converter/internal/hw"
 	"github.com/p5lukas/p5converter/internal/logs"
+	"github.com/p5lukas/p5converter/internal/prefilter"
 	"github.com/p5lukas/p5converter/internal/rename"
 )
 
@@ -85,6 +86,8 @@ type Job struct {
 	Warnings []string `json:"warnings,omitempty"`
 	MapLines []string `json:"mapLines,omitempty"`
 	Log      []string `json:"log,omitempty"`
+	// Enhance: what the picture options decided for this file (black bars cut, interlacing removed …), shown on the job.
+	Enhance []string `json:"enhance,omitempty"`
 	// Phase: "check" while the result is being verified (the conversion itself is finished).
 	Phase string `json:"phase,omitempty"`
 	// Checks: what the control after the conversion found; CheckFailed = at least one failed (the source is then kept).
@@ -602,7 +605,7 @@ func (m *Manager) convert(ctx context.Context, j *Job, info *ffmpeg.Info, tmp st
 	var usedArgs []string
 	var err error
 	for i, a := range attempts {
-		args, e := m.buildArgs(j, info, tmp, a)
+		args, e := m.buildArgs(ctx, j, info, tmp, a)
 		if e != nil {
 			return nil, e
 		}
@@ -648,6 +651,15 @@ func (m *Manager) attemptsFor(j *Job) []attempt {
 	if !v.HWDecode || v.Backend == "cpu" || v.Codec == "copy" {
 		return attempts
 	}
+	if v.Enhance.Wants() && v.Backend != "amf" {
+		// picture filters are software filters: the frames must come back from the GPU, the all-on-GPU chain does not apply
+		if name, ok := gpuNames[v.Backend]; ok {
+			return []attempt{
+				{true, "download", name + " lesen (Bilder zurück in den Arbeitsspeicher)"},
+				{false, "", ""},
+			}
+		}
+	}
 	if name, ok := gpuNames[v.Backend]; ok {
 		// qsv, vaapi, nvenc: first everything on the GPU, then frames copied back to normal memory, last the CPU reads
 		return []attempt{
@@ -660,13 +672,16 @@ func (m *Manager) attemptsFor(j *Job) []attempt {
 }
 
 // buildArgs turns one attempt into the ffmpeg arguments and reports the encoder ffmpeg will use.
-func (m *Manager) buildArgs(j *Job, info *ffmpeg.Info, tmp string, a attempt) ([]string, error) {
+func (m *Manager) buildArgs(ctx context.Context, j *Job, info *ffmpeg.Info, tmp string, a attempt) ([]string, error) {
 	if j.Kind == "audio" {
 		return build.BuildAudio(info, j.req.Audio, j.item.Path, tmp)
 	}
 	v := j.req.Video
 	v.HWDecode = v.HWDecode && a.hwdec
 	v.HWDecodeMode = a.mode
+	if notes := prefilter.Resolve(ctx, m.tools, j.item.Path, info, &v); notes != nil {
+		m.update(j, func() { j.Enhance = notes })
+	}
 	plan, err := build.BuildVideo(info, v, j.item.Overrides, j.item.Path, tmp)
 	if err != nil {
 		return nil, err

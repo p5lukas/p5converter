@@ -3,8 +3,10 @@ package server
 import (
 	"bytes"
 	"compress/gzip"
+	"encoding/base64"
 	"encoding/json"
 	"fmt"
+	"image/jpeg"
 	"io"
 	"io/fs"
 	"net/http"
@@ -1122,5 +1124,102 @@ func TestFreshInstallShowsNoNewsAndWritesNoStats(t *testing.T) {
 	}
 	if _, err := os.Stat(filepath.Join(dir, "stats.json")); err == nil {
 		t.Error("frische Installation darf keine stats.json haben")
+	}
+}
+
+// Picture options: wrong names and x265 values are refused with a clear message, the info lists what this ffmpeg can do,
+// and the analysis endpoint measures a file inside the roots only.
+func TestEnhanceAPI(t *testing.T) {
+	root := t.TempDir()
+	s, ts := newTestServer(t, []string{root})
+	src := filepath.Join(root, "balken.mp4")
+	if out, err := exec.Command("ffmpeg", "-v", "error", "-y", "-f", "lavfi", "-i", "testsrc=duration=12:size=640x360:rate=12",
+		"-vf", "drawbox=0:0:640:50:black:fill,drawbox=0:310:640:50:black:fill", "-c:v", "libx264", "-pix_fmt", "yuv420p", src).CombinedOutput(); err != nil {
+		t.Fatalf("%v %s", err, out)
+	}
+	submit := func(e map[string]any) int {
+		r := post(t, ts, "/api/jobs", map[string]any{"kind": "video", "items": []map[string]string{{"path": src}},
+			"output": map[string]any{"dir": filepath.Join(root, "out"), "exists": "rename"},
+			"video":  map[string]any{"codec": "hevc", "backend": "cpu", "crf": 35, "preset": "veryfast", "container": "mkv", "enhance": e}}, nil)
+		defer r.Body.Close()
+		return r.StatusCode
+	}
+	for name, e := range map[string]map[string]any{
+		"Feintuning":   {"fine": "xyz"},
+		"Zeilensprung": {"deint": "immer"},
+		"Entrauschen":  {"denoise": "extrem"},
+		"x265 Pfad":    {"x265": map[string]any{"extra": "recon=/tmp/x"}},
+		"x265 Wert":    {"x265": map[string]any{"deblock": "20,0"}},
+	} {
+		if c := submit(e); c != 400 {
+			t.Errorf("%s: %d, erwartet 400", name, c)
+		}
+	}
+	if c := submit(map[string]any{"fine": "film", "crop": true, "denoise": "light"}); c != 200 {
+		t.Errorf("gültige Optionen: %d", c)
+	}
+	waitDone(t, s, 1)
+
+	var info struct {
+		Enhance map[string]bool `json:"enhance"`
+	}
+	resp, _ := http.Get(ts.URL + "/api/info")
+	json.NewDecoder(resp.Body).Decode(&info)
+	resp.Body.Close()
+	for _, k := range []string{"crop", "deint", "denoise", "deband"} {
+		if _, ok := info.Enhance[k]; !ok {
+			t.Errorf("info.enhance.%s fehlt", k)
+		}
+	}
+
+	r := post(t, ts, "/api/prefilter", map[string]string{"path": src}, nil)
+	var rep struct {
+		Crop struct {
+			Found bool   `json:"found"`
+			Rect  string `json:"rect"`
+		} `json:"crop"`
+		HDR bool `json:"hdr"`
+	}
+	json.NewDecoder(r.Body).Decode(&rep)
+	r.Body.Close()
+	if r.StatusCode != 200 || !rep.Crop.Found || rep.Crop.Rect != "640:260:0:50" || rep.HDR {
+		t.Errorf("Analyse: %d %+v", r.StatusCode, rep)
+	}
+	if r := post(t, ts, "/api/prefilter", map[string]string{"path": "/etc/passwd"}, nil); r.StatusCode != 403 {
+		t.Errorf("Analyse außerhalb: %d", r.StatusCode)
+	}
+
+	// preview: the same frame as it is and with the options (the black bars are gone, so the picture is lower)
+	pr := post(t, ts, "/api/prefilter/preview", map[string]any{"path": src, "at": 0.5, "enhance": map[string]any{"crop": true, "denoise": "light", "deband": true}}, nil)
+	var pv struct {
+		Before, After string
+		Notes         []string
+	}
+	json.NewDecoder(pr.Body).Decode(&pv)
+	pr.Body.Close()
+	dim := func(u string) (int, int) {
+		b, err := base64.StdEncoding.DecodeString(strings.TrimPrefix(u, "data:image/jpeg;base64,"))
+		if err != nil {
+			t.Fatalf("keine data-URL: %.40s", u)
+		}
+		c, err := jpeg.DecodeConfig(bytes.NewReader(b))
+		if err != nil {
+			t.Fatal(err)
+		}
+		return c.Width, c.Height
+	}
+	if pr.StatusCode != 200 {
+		t.Fatalf("Vorschau: %d", pr.StatusCode)
+	}
+	bw, bh := dim(pv.Before)
+	aw, ah := dim(pv.After)
+	if bw != 640 || bh != 360 || aw != 640 || ah != 260 || len(pv.Notes) == 0 {
+		t.Errorf("Vorschau: vorher %dx%d, nachher %dx%d, %v", bw, bh, aw, ah, pv.Notes)
+	}
+	if r := post(t, ts, "/api/prefilter/preview", map[string]any{"path": src, "enhance": map[string]any{"denoise": "extrem"}}, nil); r.StatusCode != 400 {
+		t.Errorf("Vorschau mit falscher Stufe: %d", r.StatusCode)
+	}
+	if r := post(t, ts, "/api/prefilter/preview", map[string]any{"path": "/etc/passwd", "enhance": map[string]any{}}, nil); r.StatusCode != 403 {
+		t.Errorf("Vorschau außerhalb: %d", r.StatusCode)
 	}
 }

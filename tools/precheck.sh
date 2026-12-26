@@ -52,7 +52,7 @@ for f in $(grep -o 'src="[a-z0-9.-]*\.js"' web/index.html | sed 's/src="//;s/"//
   [ -f "web/$f" ] || bad "web/$f fehlt"
   grep -q "$f" web/embed.go || bad "$f steht in index.html, aber nicht in web/embed.go"
 done
-for f in $(sed -n 's#^//go:embed ##p' web/embed.go | tr ' ' '\n'); do [ -f "web/$f" ] || bad "web/embed.go nennt $f, Datei fehlt"; done
+for f in $(sed -n 's#^//go:embed ##p' web/embed.go | tr ' ' '\n'); do [ -e "web/$f" ] || bad "web/embed.go nennt $f, Datei fehlt"; done
 
 step "Versionsstellen einheitlich (version.go, CHANGELOG, news.json)"
 V=$(sed -n 's/^const Base = "\(.*\)"/\1/p' internal/version/version.go)

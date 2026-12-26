@@ -47,6 +47,7 @@ type Server struct {
 	ShowWindow  func()   // set in the Windows app: a second start asks the running one to show its window
 	uiOnce      sync.Once
 	enc         map[string]bool
+	flt         map[string]bool // filters of the ffmpeg build (crop, nlmeans, zscale …)
 	ffver       string
 	lib         libraryScans
 	libCache    *libCache  // Merker des Ordner-Scans
@@ -84,6 +85,7 @@ func New(build version.Info, t ffmpeg.Tools, roots []string, concurrency int, co
 		s.bench.load()
 	}
 	s.enc = t.Encoders()
+	s.flt = t.Filters()
 	s.ffver = t.Version()
 	go func() {
 		// P5_TEST_HW_DELAY (Millisekunden) verzögert die Erkennung künstlich – nur für Tests (die Oberfläche muss auch dann starten,
@@ -148,6 +150,8 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /api/clip/{id}/cancel", s.clipCancel)
 	mux.HandleFunc("GET /api/clip/{id}/img/{name}", s.clipImage)
 	mux.HandleFunc("POST /api/jobs", s.submit)
+	mux.HandleFunc("POST /api/prefilter", s.prefilterAnalyze)
+	mux.HandleFunc("POST /api/prefilter/preview", s.prefilterPreview)
 	mux.HandleFunc("GET /api/state", s.state)
 	mux.HandleFunc("POST /api/rename/preview", s.renamePreview)
 	mux.HandleFunc("GET /api/logs", s.logFiles)
@@ -341,7 +345,7 @@ func (s *Server) info(w http.ResponseWriter, r *http.Request) {
 	}
 	writeJSON(w, map[string]any{
 		"version": s.Build.Version, "build": s.Build, "ffmpeg": s.ffver, "os": runtime.GOOS, "roots": s.Roots, "home": home,
-		"encoders": enc, "hw": s.Det.Result(), "concurrency": s.concurrencies(), "canQuit": s.Quit != nil,
+		"encoders": enc, "enhance": s.enhanceAvail(), "fine": fineInfo(), "hw": s.Det.Result(), "concurrency": s.concurrencies(), "canQuit": s.Quit != nil,
 		"config": map[string]any{"persistent": s.Settings.Persistent(), "dir": s.Settings.Dir()}, "authEnabled": s.Auth.Enabled(),
 	})
 }

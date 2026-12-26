@@ -24,6 +24,8 @@ type VideoOpts struct {
 	// normal memory (hwdownload) before the software filters.
 	HWDecodeMode string `json:"-"`
 	AV1Aom       bool   `json:"av1Aom"` // use libaom instead of SVT-AV1 on cpu
+	// Enhance: picture improvements and x265 fine tuning (all off by default); see enhance.go.
+	Enhance Enhance `json:"enhance"`
 	// HWInit are extra ffmpeg input options found by the hardware detection (e.g. Quick Sync via a VAAPI device).
 	// Set by the server, never by the client.
 	HWInit []string `json:"-"`
@@ -71,11 +73,13 @@ func iso639(l string) string {
 var audioCodecs = map[string]string{"aac": "aac", "opus": "libopus", "ac3": "ac3", "eac3": "eac3", "flac": "flac", "mp3": "libmp3lame"}
 
 type Plan struct {
-	Args     []string
-	Encoder  string // video encoder name or "copy"
-	Backend  string
-	TenBit   bool
-	Warnings []string
+	Args    []string
+	Encoder string // video encoder name or "copy"
+	Backend string
+	TenBit  bool
+	// Tonemapped: the plan converts HDR to SDR (the output is tagged BT.709).
+	Tonemapped bool
+	Warnings   []string
 }
 
 var encoderNames = map[string]map[string]string{
@@ -244,7 +248,13 @@ func videoEncodeArgs(o VideoOpts, vs *ffmpeg.Stream, plan *Plan) ([]string, erro
 	}
 	plan.Encoder = enc
 
-	ten := o.BitDepth == 10 || (o.BitDepth == 0 && vs.BitDepth > 8)
+	e := o.Enhance
+	fineOn := o.Backend == "cpu" && o.Codec == "hevc" && enc == "libx265"
+	if !fineOn && (e.Fine != "" || !e.X265.empty()) {
+		plan.Warnings = append(plan.Warnings, "Das x265-Feintuning gilt nur für HEVC auf der CPU – bei diesem Encoder ausgelassen")
+		e.Fine, e.X265 = "", X265Opts{}
+	}
+	ten := o.BitDepth == 10 || (o.BitDepth == 0 && (vs.BitDepth > 8 || (fineOn && e.Fine != "")))
 	if ten && (o.Codec == "h264" && o.Backend != "cpu" || o.Codec == "vp9" && o.Backend != "cpu") {
 		plan.Warnings = append(plan.Warnings, "10 Bit mit "+enc+" nicht möglich – verwende 8 Bit")
 		ten = false
@@ -254,17 +264,28 @@ func videoEncodeArgs(o VideoOpts, vs *ffmpeg.Stream, plan *Plan) ([]string, erro
 	}
 	plan.TenBit = ten
 
-	var vf []string
+	pre, post := enhanceFilters(e, vs, ten, plan)
+	if len(pre)+len(post) > 0 && o.HWDecode && o.HWDecodeMode != "download" && o.Backend != "cpu" && o.Backend != "amf" {
+		o.HWDecodeMode = "download" // the filters are software filters: the frames must come back from the GPU first
+	}
+	vf := append([]string{}, pre...)
 	scaleH, scaleW := 0, 0
-	if o.Height > 0 && vs.Height > 0 {
-		if o.Height < vs.Height {
+	srcW, srcH := vs.Width, vs.Height
+	if e.Crop && e.CropRect != "" {
+		if w, h, ok := cropSize(e.CropRect); ok {
+			srcW, srcH = w, h
+		}
+	}
+	if o.Height > 0 && srcH > 0 {
+		if o.Height < srcH {
 			scaleH = o.Height
-			scaleW = (vs.Width*o.Height/vs.Height + 1) / 2 * 2
+			scaleW = (srcW*o.Height/srcH + 1) / 2 * 2
 			vf = append(vf, fmt.Sprintf("scale=-2:%d", o.Height))
-		} else if o.Height > vs.Height {
+		} else if o.Height > srcH {
 			plan.Warnings = append(plan.Warnings, "Quelle ist kleiner als Zielauflösung – keine Hochskalierung")
 		}
 	}
+	vf = append(vf, post...)
 	hwPix := "nv12"
 	swPix := "yuv420p"
 	if ten {
@@ -288,6 +309,11 @@ func videoEncodeArgs(o VideoOpts, vs *ffmpeg.Stream, plan *Plan) ([]string, erro
 			}
 		case "hevc":
 			enargs = append(enargs, "-preset", []string{"slow", "medium", "fast", "veryfast"}[pi], "-crf", crf)
+			xa, err := x265Args(e, pi, plan)
+			if err != nil {
+				return nil, err
+			}
+			enargs = append(enargs, xa...)
 			if o.Container == "mp4" {
 				enargs = append(enargs, "-tag:v", "hvc1")
 			}
@@ -362,6 +388,9 @@ func videoEncodeArgs(o VideoOpts, vs *ffmpeg.Stream, plan *Plan) ([]string, erro
 		}
 	default:
 		return nil, fmt.Errorf("unbekanntes Backend %q", o.Backend)
+	}
+	if plan.Tonemapped {
+		enargs = append(enargs, "-colorspace", "bt709", "-color_primaries", "bt709", "-color_trc", "bt709", "-color_range", "tv")
 	}
 	if len(vf) > 0 {
 		out = append(out, "-vf", strings.Join(vf, ","))

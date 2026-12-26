@@ -1,5 +1,7 @@
 'use strict';
 // Anfänger-Erklärungen für jede Einstellung. Schlüssel = id des Bedienelements (oder data-info).
+const exPair = (n, a, b, alt) => `<div class="exrow"><figure><img src="img/ex-${n}-vorher.jpg" alt="${alt[0]}" loading="lazy"><figcaption>${a}</figcaption></figure><figure><img src="img/ex-${n}-nachher.jpg" alt="${alt[1]}" loading="lazy"><figcaption>${b}</figcaption></figure></div>`;
+const exNote = '<p class="muted small">Nachgestelltes Beispielbild (selbst gemalt und mit denselben Filtern gerechnet), kein Foto. Wie es bei deiner Datei aussieht, zeigt die Vorschau.</p>';
 export const INFO = {
   outMode: {t: 'Speicherort', b: `<p>Wohin die fertige Datei geschrieben wird.</p>
     <ul><li><b>Neben der Quelldatei:</b> Die neue Datei liegt im selben Ordner wie das Original. Praktisch für ein paar Dateien.</li>
@@ -82,6 +84,7 @@ export const INFO = {
     <ul><li>H.264: 18 (sehr hoch) – <b>21–23 (gut)</b> – 28 (sichtbar schlechter)</li>
     <li>H.265: 20 – <b>23–26</b> – 30</li>
     <li>AV1: 24 – <b>28–32</b> – 38</li></ul>
+    <p class="ex">Faustregeln aus der Praxis (H.265, 10 Bit, „Langsam“): Unter 18 verschenkst du Platz, ohne dass man es sieht. Etwa 20 ist bei sauberem Material kaum von der Quelle zu unterscheiden. Ab 22 fallen Fehler auf. Ein CRF-Punkt ändert die Dateigröße um etwa 10–15 %, sechs Punkte verdoppeln oder halbieren sie.</p>
     <p><b>Faustregel:</b> alle ca. +6 halbiert etwa die Dateigröße.</p>
     <p>Bei Grafikchips ist der Wert ein ähnlicher „Qualitätswert“, aber nicht 1:1 vergleichbar (ca. 20–28 üblich).</p>
     <p class="ex">Unsicher? Probier den Probeclip aus (30 Sekunden aus der Mitte) und schau dir das Ergebnis an.</p>`},
@@ -89,6 +92,7 @@ export const INFO = {
     <ul><li><b>Langsam:</b> kleinere Datei bei <i>gleicher</i> Qualität, dauert länger.</li><li><b>Mittel:</b> guter Kompromiss.</li><li><b>Schnell:</b> zügig fertig, Datei etwas größer.</li><li><b>Sehr schnell:</b> am schnellsten, Datei am größten.</li></ul>
     <p>Wie das Bild aussieht, bestimmt <b>nur die Qualität</b>, nicht diese Einstellung. Bei Hardware-Encodern ist der Unterschied klein.</p>`},
   vDepth: {t: 'Bit-Tiefe (8 / 10 Bit)', b: `<p>Wie fein Farbverläufe gespeichert werden: 8 Bit = 256 Stufen pro Farbe, 10 Bit = 1024 Stufen. Fast alle Filme/DVDs/Blu-rays sind 8 Bit; 4K-Blu-rays und HDR-Material sind 10 Bit.</p>
+    <p><b>Mit H.265 sind 10 Bit fast immer die bessere Wahl, auch bei 8-Bit-Quellen:</b> weniger Stufen in Verläufen (Banding), bei gleicher Qualität oft etwas kleinere Dateien, dafür rund 15 % mehr Rechenzeit. Einzige Sorge: sehr alte Fernseher und Player, die kein 10 Bit abspielen. Moderne Geräte, Plex und Jellyfin können es.</p>
     <ul><li><b>Wie Quelle (empfohlen):</b> 8-Bit-Film bleibt 8 Bit, 10-Bit/HDR bleibt 10 Bit.</li>
     <li><b>8-Bit-Datei → 10 Bit umwandeln?</b> Geht, es entstehen aber <b>keine neuen Farben</b>. Trotzdem sinnvoll bei H.265/AV1: Der Encoder rechnet genauer, es gibt weniger „Streifen“ in Himmel/Nebel/dunklen Szenen und die Datei wird oft etwas kleiner. Gut fürs Archiv. Bei H.264 bringt es kaum etwas.</li>
     <li><b>10-Bit/HDR → 8 Bit:</b> nur wenn ein Gerät nichts anderes kann. Bei HDR werden die Farben dann blass/falsch, außerdem kann Banding auftreten.</li></ul>
@@ -134,6 +138,48 @@ export const INFO = {
     <li><b>Komplett durchlesen:</b> ffmpeg liest die ganze neue Datei einmal durch und meldet beschädigte Stellen. Dauert bei langen Videos merklich.</li>
     </ul><p>Ob das Original danach gelöscht wird, stellst du unter „Name &amp; Ziel“ ein („Original“). Gelöscht wird nur, wenn alle Prüfungen bestanden sind.</p>
     <p>Wird das Ergebnis bei einem neu kodierten Video <b>nicht kleiner</b> als die Quelle, schlägt die Prüfung an und dein Original bleibt in jedem Fall erhalten.</p>`},
+  cardImage: {t: 'Bild verbessern', b: `<p>Alles, was das Bild <b>vor</b> dem Kodieren aufräumt, und das Feintuning für H.265. <b>Alles ist standardmäßig aus.</b> Du schaltest nur ein, was du brauchst.</p>
+    <ul><li><b>Einfach:</b> wenige Schalter mit Erklärung.</li><li><b>Profi:</b> zusätzlich die einzelnen x265-Werte (psy-rd, AQ, Deblocking …).</li></ul>
+    <p>Mit <b>„Vorschau mit deiner Datei“</b> siehst du ein Bild vorher und nachher, mit <b>„30 Sekunden testen“</b> (Probeclip) siehst du, was es an Größe und Zeit bringt. Zuerst wird deine Datei untersucht: Das Programm findet Ränder, Zeilensprung und HDR selbst und sagt es dir.</p>
+    <p class="ex">Jede Bildkorrektur kostet Rechenzeit und greift ins Bild ein. Mehr ist nicht automatisch besser: Wenn die Quelle sauber ist, bleibt alles aus.</p>`},
+  enhPro: {t: 'Einfach oder Profi', b: `<p><b>Einfach</b> zeigt nur die Schalter, die fast jeder braucht. <b>Profi</b> blendet zusätzlich die einzelnen x265-Werte ein und zeigt, welche Zeile am Ende an x265 geht.</p>
+    <p>Die Profi-Werte ersetzen einzelne Werte des gewählten Materials (Realfilm / Anime). Leere Felder lassen den Wert des Materials oder den x265-Standard. Die Ansicht merkt sich dieses Gerät; die Werte selbst gehören zur Einstellung und lassen sich in Voreinstellungen speichern.</p>
+    <p class="muted small">Die Werte gelten nur für H.265 auf der CPU (x265).</p>`},
+  enhFine: {t: 'Material (x265-Feintuning)', b: `<p>x265 ist der Encoder, der bei „H.265 auf der CPU“ arbeitet. Er hat Dutzende Stellschrauben. Hier wählst du zwischen zwei erprobten Sätzen:</p>
+    <ul><li><b>Realfilm:</b> Filme und Serien. Erhält Filmkorn und feine Details (psy-rd 1,5), Deblocking leicht schwächer.</li>
+    <li><b>Anime:</b> Zeichentrick. Glättet Flächen und schützt Linien (psy-rd 0,7), mehr B-Bilder, Tuning „animation“.</li></ul>
+    <p>Beide schalten <b>10 Bit</b> ein (weniger Banding), lassen das SAO-Filter aus (es verwischt Details), nutzen AQ-Modus 3 (mehr Bits für dunkle, flache Stellen) und weitere Feinheiten. Sie gelten für <b>H.265 auf der CPU</b> und sind für die Geschwindigkeit <b>„Langsam“</b> gedacht.</p>
+    <p class="ex">Ehrlich: Der Unterschied ist meist klein (etwas schärfer bei gleicher Größe oder ein paar Prozent kleiner bei gleichem Eindruck) und kostet Rechenzeit. Ob es bei deiner Datei lohnt, zeigt der Probeclip.</p>
+    <p class="muted small">Bei sehr körnigem Material ist H.265 ohnehin ineffizient: Dort lohnt „Rauschen mindern“ oder H.264.</p>`},
+  enhCrop: {t: 'Schwarze Ränder entfernen', b: `<p>Kinofilme haben oft schwarze Balken oben und unten (oder links und rechts). Sie enthalten kein Bild, kosten aber Platz und Rechenzeit. Das Programm misst die Balken an mehreren Stellen der Datei und schneidet sie ab.</p>${exPair('crop','Vorher: schwarze Balken','Nachher: abgeschnitten',['Bild mit schwarzen Balken oben und unten','Dasselbe Bild ohne Balken'])}${exNote}
+    <ul><li>Geschnitten wird nur, was <b>überall</b> schwarz ist. Dunkle Szenen verfälschen das Ergebnis nicht.</li>
+    <li>Jede Datei wird einzeln gemessen, auch in einem Stapel.</li>
+    <li>Das Bild wird nicht verzerrt: Das Seitenverhältnis ändert sich, der Inhalt bleibt.</li></ul>`},
+  enhDeint: {t: 'Zeilensprung beheben', b: `<p>Ältere Fernsehbilder (DVD, Aufnahmen vom Fernseher) bestehen aus zwei ineinander verschränkten Halbbildern. Bei Bewegung sieht man <b>Kämme</b> an den Kanten. Dieser Schalter findet das selbst heraus:</p>${exPair('deint','Vorher: Kämme an den Kanten','Nachher: bwdif',['Bewegte Kante mit Kammmuster','Dieselbe Kante ohne Kamm'])}${exNote}
+    <ul><li><b>Zeilensprung (interlaced):</b> wird mit bwdif entfernt.</li>
+    <li><b>Telecine</b> (Kinofilm auf 29,97 Bilder/s gestreckt): wird zurückgerechnet auf die echten 23,976 Bilder/s.</li>
+    <li><b>Vollbilder:</b> nichts passiert.</li></ul>
+    <p class="ex">Ist die Prüfung nicht eindeutig oder sagt die Datei „progressiv“, ändert das Programm lieber nichts: Ein falsches Entfernen würde ein sauberes Bild verschlechtern.</p>`},
+  enhDenoise: {t: 'Rauschen mindern', b: `<p>Filmkorn und Rauschen sind für Encoder teuer: Sie sehen aus wie Details und fressen Bits. Weniger Rauschen heißt <b>oft deutlich kleinere Dateien</b>.</p>${exPair('noise','Vorher: Rauschen','Nachher: Rauschen gemindert (Mittel)',['Himmel mit Rauschen','Derselbe Himmel glatter'])}${exNote}
+    <ul><li><b>Leicht:</b> nimmt nur das gröbste Rauschen. Fast immer unsichtbar.</li>
+    <li><b>Mittel:</b> merklich glatter; feine Strukturen können weicher werden.</li>
+    <li><b>Stark:</b> der aufwendigere Filter (nlmeans). Für sehr verrauschte Quellen. <b>Langsam</b>, in Full HD grob Faktor 5–10 gegenüber „Mittel“.</li></ul>
+    <p class="ex">Das ist die Option mit dem größten Einfluss auf das Aussehen. Prüfe sie mit „Vorschau“ und Probeclip, bevor du einen ganzen Stapel startest.</p>`},
+  enhDeband: {t: 'Verläufe glätten (Banding)', b: `<p>Bei dunklen Szenen und Himmel sieht man manchmal <b>Stufen</b> statt eines weichen Verlaufs. Das passiert bei stark komprimierten Quellen und beim Entrauschen. Dieser Filter glättet die Übergänge.</p>${exPair('band','Vorher: sichtbare Stufen','Nachher: weicher Verlauf',['Himmel mit Farbstufen','Himmel mit sanftem Verlauf'])}${exNote}
+    <p>Er arbeitet in 10 Bit und ist mild eingestellt; feine Strukturen können dabei leicht weicher werden. Am besten zusammen mit „Rauschen mindern“ und 10 Bit.</p>`},
+  enhTonemap: {t: 'HDR in normales Bild umrechnen', b: `<p>HDR-Filme (4K-Blu-ray, Streaming) haben einen viel größeren Helligkeits- und Farbumfang. Auf einem normalen Bildschirm ohne HDR wirken sie <b>blass und grau</b>. Mit diesem Schalter rechnet das Programm das Bild in ein normales (SDR, BT.709) um.</p>${exPair('hdr','Vorher: HDR ohne Umrechnung (blass)','Nachher: umgerechnet',['Blasses graues Bild','Dasselbe Bild mit normalen Farben'])}${exNote}
+    <ul><li>Für Geräte ohne HDR (alte Fernseher, Handys, manche Player).</li>
+    <li>Die HDR-Daten gehen verloren. Wer HDR behalten will, lässt es aus: Dann bleibt das Bild HDR.</li></ul>
+    <p class="ex">Bei Dateien, die kein HDR sind, tut der Schalter nichts.</p>`},
+  enhPsy: {t: 'psy-rd und psy-rdoq', b: `<p>Der Encoder kann Fehler nach Zahlen minimieren (sauber, aber etwas weich) oder so, dass es für das Auge gut aussieht. <b>psy-rd</b> bestimmt, wie stark er Details und Korn bevorzugt. <b>psy-rdoq</b> tut dasselbe an einer anderen Stelle (nur ab „Langsam“ aktiv).</p>
+    <ul><li>Realfilm: psy-rd 0,7–1,6 (Profil: 1,5)</li><li>Anime: psy-rd selten über 0,8 (Profil: 0,7)</li><li>psy-rdoq passend dazu 0,8–1,2</li></ul>
+    <p class="ex">Hohes psy-rd mit psy-rdoq 0 und CRF ab 20 führt zu Fleckigkeit. Beide gemeinsam ändern.</p>`},
+  enhAq: {t: 'AQ-Stärke', b: `<p>„Adaptive Quantisierung“ verteilt die Bits je nach Bildinhalt: mehr für flache, dunkle Flächen, wo Fehler auffallen, weniger für unruhige Stellen. Modus 3 ist dafür gedacht. <b>Die Stärke</b> sagt, wie weit.</p>
+    <p>Realfilm 1,0, Anime etwa 0,85; sinnvoll sind 0,7–1,0.</p>`},
+  enhDeblock: {t: 'Deblocking', b: `<p>Ein Filter, der die Blockkanten der Kompression glättet. Die zwei Zahlen sind Stärke und Schwelle. Kleinere Werte (−1/−1) lassen mehr Detail stehen, 0/0 glättet stärker. Positive Werte verwischen sichtbar und werden nicht angeboten.</p>`},
+  enhExtra: {t: 'Weitere x265-Parameter', b: `<p>Eine Liste im Format <code>name=wert</code>, getrennt durch Leerzeichen oder Doppelpunkt. <code>no-sao</code> schaltet etwas aus, ein Name allein schaltet es ein. Sie ersetzen Werte des Materials.</p>
+    <p class="ex">Beispiel: <code>rect=1 limit-refs=3 no-sao</code></p>
+    <p>Erlaubt sind nur bekannte Einstellungen für Bildqualität und Tempo. Dateipfade, Thread-Einstellungen und Ähnliches werden abgelehnt.</p>`},
   cardVideo: {t: 'Video', b: `<p>Alles zum Bild: Codec, Auflösung, Bit-Tiefe, Container (Dateityp), Qualität, Geschwindigkeit und Encoder. Links steht die Quelle, rechts das Ergebnis. Geänderte Zeilen sind grün hervorgehoben. Mit dem Probeclip siehst du vorab, was die Einstellungen bringen.</p>`},
   cardAudio: {t: 'Audio', b: `<p>Alle Tonspuren der Datei, eine Zeile je Spur (orange). Pro Spur wählst du <b>unverändert</b>, <b>umwandeln</b> oder <b>entfernen</b>; dazu, welche Spur Standard ist.</p>`},
   cardSubs: {t: 'Untertitel', b: `<p>Alle Untertitel der Datei, eine Zeile je Spur. <b>behalten</b> oder <b>entfernen</b>; dazu „Forced“ und „Standard“.</p>`},

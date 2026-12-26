@@ -16,6 +16,7 @@ import (
 	"github.com/p5lukas/p5converter/internal/build"
 	"github.com/p5lukas/p5converter/internal/ffmpeg"
 	"github.com/p5lukas/p5converter/internal/logs"
+	"github.com/p5lukas/p5converter/internal/prefilter"
 	"github.com/p5lukas/p5converter/internal/proc"
 )
 
@@ -57,6 +58,8 @@ type ClipResult struct {
 	Backend string   `json:"backend,omitempty"`
 	Encoder string   `json:"encoder,omitempty"`
 	Images  []string `json:"images,omitempty"`
+	// Notes: what the picture options decided for the clip (e.g. black bars cut).
+	Notes []string `json:"notes,omitempty"`
 }
 
 // ClipRun ist ein ganzer Lauf.
@@ -344,6 +347,15 @@ func (s *Server) clipVariant(ctx context.Context, run *ClipRun, i int, v ClipVar
 	fail := func(msg string) { s.clipSet(run, func() { res.Status, res.Error = "fehler", msg }) }
 	s.clipSet(run, func() { res.Status = "läuft" })
 	out := filepath.Join(run.dir, fmt.Sprintf("v%d.mkv", i))
+	if err := v.Video.Enhance.Validate(); err != nil {
+		fail(err.Error())
+		return
+	}
+	if miss := v.Video.Enhance.Missing(s.flt); len(miss) > 0 {
+		fail("Filter fehlt im ffmpeg: " + strings.Join(miss, ", "))
+		return
+	}
+	notes := prefilter.Resolve(ctx, s.Tools, srcClip, cinfo, &v.Video)
 	plan, err := build.BuildVideo(cinfo, v.Video, build.Overrides{}, srcClip, out)
 	if err != nil {
 		fail(err.Error())
@@ -380,7 +392,12 @@ func (s *Server) clipVariant(ctx context.Context, run *ClipRun, i int, v ClipVar
 	}
 	var ssim, psnr float64
 	if w > 0 {
-		fc := fmt.Sprintf("[0:v]format=yuv420p10le[d];[1:v]scale=%d:%d:flags=lanczos,format=yuv420p10le[r];[d][r]", w, h)
+		// the reference gets the same crop, so bars that were cut do not count as a difference
+		ref := ""
+		if rect := v.Video.Enhance.CropRect; rect != "" && build.ValidCrop(rect) {
+			ref = "crop=" + rect + ","
+		}
+		fc := fmt.Sprintf("[0:v]format=yuv420p10le[d];[1:v]%sscale=%d:%d:flags=lanczos,format=yuv420p10le[r];[d][r]", ref, w, h)
 		if o, e := s.ffmpegRun(ctx, "-i", out, "-i", srcClip, "-filter_complex", fc+"ssim", "-f", "null", "-"); e == nil {
 			if m := ssimRe.FindAllStringSubmatch(o, -1); len(m) > 0 {
 				ssim, _ = strconv.ParseFloat(m[len(m)-1][1], 64)
@@ -417,7 +434,7 @@ func (s *Server) clipVariant(ctx context.Context, run *ClipRun, i int, v ClipVar
 				res.Speed = length / took
 			}
 		}
-		res.SSIM, res.PSNR, res.Images = ssim, psnr, imgs
+		res.SSIM, res.PSNR, res.Images, res.Notes = ssim, psnr, imgs, notes
 	})
 	os.Remove(out) // die Bilder bleiben, die Videodatei wird nicht mehr gebraucht
 }

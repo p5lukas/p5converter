@@ -62,6 +62,16 @@ open(d + "/kaputt.flac", "wb").write(b)
 PY
 fi
 
+# Bild: Dateien für „Bild verbessern“ (schwarze Ränder, Zeilensprung, HDR, eine saubere Datei; testsrc statt testsrc2, weil idet testsrc2 für Kämme hält)
+mkdir -p "$A/Bild"; BD="$A/Bild"
+if [ ! -s "$BD/hdr.mkv" ]; then
+  echo "  Bild/*.mkv"
+  $F -f lavfi -i testsrc=s=640x360:r=24:d=12 -vf "drawbox=0:0:640:50:black:fill,drawbox=0:310:640:50:black:fill" $x264 -pix_fmt yuv420p "$BD/balken.mkv"
+  $F -f lavfi -i testsrc2=s=640x360:r=50:d=12 -vf "tinterlace=mode=interleave_top,fieldorder=tff" -r 25 -c:v libx264 -preset ultrafast -crf 24 -flags +ildct+ilme -pix_fmt yuv420p "$BD/zeilensprung.mkv"
+  $F -f lavfi -i testsrc=s=640x360:r=24:d=12 $x264 -pix_fmt yuv420p "$BD/sauber.mkv"
+  $F -f lavfi -i testsrc2=s=640x360:r=24:d=8 -vf format=yuv420p10le -c:v libx265 -preset ultrafast -crf 26 -x265-params "log-level=error:colorprim=bt2020:transfer=smpte2084:colormatrix=bt2020nc" "$BD/hdr.mkv"
+fi
+
 # Sehr langer Name (Namensliste: der ganze Name muss sichtbar sein)
 want "Hellsing Ultimate (2006) - S01E01 - Hellsing I [Bluray-1080p][DTS 5.1][x265][10bit]-GRUPPE.mkv" && cp "$A/hint.mkv" "$A/Hellsing Ultimate (2006) - S01E01 - Hellsing I [Bluray-1080p][DTS 5.1][x265][10bit]-GRUPPE.mkv"
 

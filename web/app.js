@@ -1,6 +1,7 @@
 import { loadAuth, logout, showLogin, updateAuthUI } from './auth.js';
 import { CV, cvRender, cvSet, cvUnreviewed, openSheet, wireConvert } from './convert.js';
 import { crfRefresh, qApply, qSync, wireCrf } from './crf.js';
+import { enhanceCollect, wireEnhance } from './enhance.js';
 import { applySteps, captureDefaults, openReset, renderSaved, renderStartTiles, showStep, wireFlow } from './flow.js';
 import { ic, icon } from './icons.js';
 import { INFO } from './info.js';
@@ -37,8 +38,9 @@ const SWENC = {h264: 'libx264', hevc: 'libx265', av1: 'libsvtav1', vp9: 'libvpx-
 
 // ---------- persisted settings ----------
 export const FIELDS = ['outMode', 'outDir', 'outStruct', 'exists', 'aFormat', 'aMode', 'aQuality', 'aBitrate', 'aFlac', 'aWav', 'aRate', 'aCh',
-  'vContainer', 'vCodec', 'vBackend', 'vCrf', 'vQuality', 'vPreset', 'vDepth', 'vHeight', 'vAudioMode', 'vAudioCodec', 'vAudioKbps', 'vSubMode', 'vTrkRules'];
-export const CHECKS = ['aCover', 'vHwDec']; // „Quelldatei löschen“ wird bewusst NICHT gemerkt (verify.js, je Art, nur für diesen Besuch)
+  'vContainer', 'vCodec', 'vBackend', 'vCrf', 'vQuality', 'vPreset', 'vDepth', 'vHeight', 'vAudioMode', 'vAudioCodec', 'vAudioKbps', 'vSubMode', 'vTrkRules',
+  'vFine', 'vDenoise', 'vPsyRd', 'vPsyRdoq', 'vAq', 'vDeblock', 'vX265'];
+export const CHECKS = ['aCover', 'vHwDec', 'vCrop', 'vDeint', 'vDeband', 'vTonemap']; // „Quelldatei löschen“ wird bewusst NICHT gemerkt (verify.js, je Art, nur für diesen Besuch)
 // Namensmuster, Zusatz und Ersetzungen gehören je Art (Audio und Video getrennt)
 export const NAME_FIELDS = ['pattern', 'suffix', 'renRules'];
 export const NAME_EMPTY = {pattern: '', suffix: '', renRules: '[]'};
@@ -392,7 +394,7 @@ async function start() {
     const r = resolveBackend();
     req.video = {container: $('#vContainer').value, codec: $('#vCodec').value, backend: r.id === 'copy' ? 'cpu' : r.id, crf: +$('#vCrf').value,
       preset: $('#vPreset').value, bitDepth: +$('#vDepth').value, height: +$('#vHeight').value, hwDecode: $('#vHwDec').checked,
-      av1Aom: S.info && !S.info.encoders.libsvtav1 && S.info.encoders['libaom-av1'],
+      av1Aom: S.info && !S.info.encoders.libsvtav1 && S.info.encoders['libaom-av1'], enhance: enhanceCollect(),
       audioMode: $('#vAudioMode').value, audioCodec: $('#vAudioCodec').value, audioKbps: +$('#vAudioKbps').value, audioLangs: [],
       subMode: $('#vSubMode').value, subLangs: []};
   }
@@ -869,7 +871,7 @@ function wire() {
   $('#scanFolder').onclick = libPick;
   $('#concV').onchange = () => api('/api/concurrency', {kind: 'video', n: +$('#concV').value});
   $('#concA').onchange = () => api('/api/concurrency', {kind: 'audio', n: +$('#concA').value});
-  wireVerify(); wireCrf(); wireConvert(); wireLossless();
+  wireVerify(); wireCrf(); wireConvert(); wireLossless(); wireEnhance();
   $('#hwRedetect').onclick = async () => { await api('/api/hw/detect', {}); S.info.hw.done = false; S.info.hw.backends = []; renderHwCard(); setTimeout(loadInfo, 800); };
 }
 export function outModeUI() {
