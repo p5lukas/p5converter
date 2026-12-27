@@ -135,3 +135,58 @@ exit 1
 		t.Error("gescheiterter 10-Bit-Test fehlt in der Diagnose")
 	}
 }
+
+// Quick Sync works: the extras are tried one by one. What the driver refuses (a filter, an encoder option) is not offered; the
+// pack as a whole is tested too and loses options from the end until it works.
+func TestDetectQSVExtras(t *testing.T) {
+	script := `case "$*" in
+  *-encoders*) cat <<'EOF'
+` + encoderList + `EOF
+    exit 0;;
+esac
+case "$*" in
+  *vpp_qsv=denoise*) echo "denoise not supported" >&2; exit 1;;
+  *b_strategy*) echo "unknown option" >&2; exit 1;;
+  *adaptive_b*adaptive_b*) exit 1;;
+  *"-bf 4"*"-refs 4"*"-adaptive_i 1"*"-adaptive_b 1"*"-extbrc 1"*"-look_ahead 1"*) echo "too much together" >&2; exit 1;;
+  *qsv*|*libx264*) exit 0;;
+esac
+echo "boom" >&2
+exit 1
+`
+	d := NewDetector(detectFake(t, script))
+	d.Detect()
+	q := backend(t, d.Result(), "qsv")
+	if len(q.Codecs) == 0 {
+		t.Fatalf("QSV sollte laufen: %+v", q)
+	}
+	if got := strings.Join(q.VPP, ","); got != "crop,deint" {
+		t.Errorf("GPU-Filter: %q", got)
+	}
+	got := strings.Join(q.QsvTune["hevc"], ",")
+	// b_strategy refused; the other six together fail, so the last one (look_ahead) drops out
+	if got != "bf,refs,adaptive_i,adaptive_b,extbrc" {
+		t.Errorf("Paket hevc: %q", got)
+	}
+	if got := strings.Join(q.QsvTune["h264"], ","); got != "bf,refs,adaptive_i,adaptive_b,extbrc" {
+		t.Errorf("Paket h264: %q", got)
+	}
+}
+
+// Without a working Quick Sync nothing is probed and nothing is offered.
+func TestDetectNoExtrasWithoutQSV(t *testing.T) {
+	script := `case "$*" in
+  *-encoders*) cat <<'EOF'
+` + encoderList + `EOF
+    exit 0;;
+esac
+echo "boom" >&2
+exit 1
+`
+	d := NewDetector(detectFake(t, script))
+	d.Detect()
+	q := backend(t, d.Result(), "qsv")
+	if len(q.VPP) != 0 || len(q.QsvTune) != 0 {
+		t.Errorf("nichts erwartet: %+v", q)
+	}
+}

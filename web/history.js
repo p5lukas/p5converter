@@ -29,7 +29,7 @@ export async function historyPage() {
     const rg = HIST_RANGE.find(r => r[0] === st.range)[2], min = rg === -1 ? start : rg > 0 ? Date.now() - rg * 864e5 : 0;
     const t = st.q.trim().toLowerCase();
     return st.items.filter(e => (st.status === 'all' || e.status === st.status) && new Date(e.ended).getTime() >= min &&
-      (!t || [e.name, e.input, e.output, e.error, e.encoder, ...(e.warnings || [])].join(' ').toLowerCase().includes(t)));
+      (!t || [e.name, e.input, e.output, e.error, e.encoder, ...(e.warnings || []), ...(e.fallbacks || [])].join(' ').toLowerCase().includes(t)));
   };
   function entry(e) {
     const [lbl, cls] = HIST_STATUS[e.status] || [e.status, ''];
@@ -39,6 +39,7 @@ export async function historyPage() {
         h('span', {class: 'hname', title: e.input}, h('span', {class: 'kindbadge ' + e.kind}, W(e.kind).name), e.name),
         h('span', {class: 'chip ' + cls}, lbl),
         e.checkFailed ? h('span', {class: 'chip warn', title: 'Eine Prüfung nach dem Umwandeln ist durchgefallen'}, 'Prüfung ✗') : null,
+        (e.fallbacks || []).length ? h('span', {class: 'chip warn', title: e.fallbacks.join('\n')}, '↩ Rückfall') : null,
         h('span', {class: 'muted small hmeta'}, fmtDateTime(e.ended),
           e.status === 'done' && e.sizeOut ? ' · ' + fmtSize(e.sizeIn) + ' → ' + fmtSize(e.sizeOut) + (e.sizeIn ? ' (' + Math.round(e.sizeOut / e.sizeIn * 100) + ' %)' : '') : '',
           e.seconds ? ' · ' + fmtTime(e.seconds) : '')),
@@ -47,6 +48,10 @@ export async function historyPage() {
         e.output ? h('div', {}, h('span', {class: 'muted'}, 'Ziel: '), e.output) : null,
         e.encoder ? h('div', {}, h('span', {class: 'muted'}, 'Schreiben: '), (BACKEND_NAMES[e.backend] ? BACKEND_NAMES[e.backend] + ' · ' : '') + e.encoder + (e.encoderOk ? ' ✓' : ''),
           e.decoder ? [h('span', {class: 'muted'}, '  ·  Lesen: '), e.decoder === 'hardware' ? 'Hardware' + (e.decoderOk ? ' ✓' : '') : 'CPU'] : null) : null,
+        (e.where || []).length ? h('div', {class: 'histwhere'}, h('span', {class: 'muted'}, 'Ablauf: '), e.where.map((p, i) => [i ? ' · ' : '', h('span', {class: p.cpu && e.backend && e.backend !== 'cpu' && e.backend !== 'copy' ? 'warn' : '', title: p.why || ''}, p.step + ': ' + p.where)])) : null,
+        (e.where || []).filter(p => p.cpu && p.why && e.backend && e.backend !== 'cpu' && e.backend !== 'copy').map(p => h('div', {class: 'small warn'}, 'Auf der CPU: ' + p.step + ' – ' + p.why)),
+        (e.fallbacks || []).map(f => h('div', {class: 'warn'}, '↩ Rückfall: ' + f)),
+        (e.enhance || []).map(n => h('div', {class: 'muted'}, n)),
         checks,
         (e.warnings || []).map(w => h('div', {class: 'warn'}, w)),
         e.error ? h('div', {style: 'color:var(--bad)'}, e.error) : null,

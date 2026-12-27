@@ -21,6 +21,10 @@ const avail = () => (S.info && S.info.enhance) || {};
 const fineInfo = () => (S.info && S.info.fine) || {};
 // Das x265-Feintuning gibt es nur für H.265 auf der CPU (die Hardware-Encoder kennen diese Werte nicht)
 export const enhFineOK = () => $('#vCodec').value === 'hevc' && resolveBackend().id === 'cpu';
+// Das Quick-Sync-Qualitätspaket: nur mit Quick Sync, nur mit den Einstellungen, die dein Treiber beim Erkennen bestätigt hat
+const qsvBackend = () => (((S.info && S.info.hw && S.info.hw.backends) || []).find(b => b.id === 'qsv')) || null;
+export const enhQsvList = () => { const b = qsvBackend(), c = $('#vCodec').value; return resolveBackend().id === 'qsv' && b && b.qsvTune && b.qsvTune[c] ? b.qsvTune[c] : []; };
+export const enhQsvOK = () => enhQsvList().length > 0;
 const val = id => $('#' + id).value, on = id => $('#' + id).checked;
 const num = id => { const v = parseFloat(String(val(id)).replace(',', '.')); return v > 0 ? v : 0; };
 const proValues = () => !!(num('vPsyRd') || num('vPsyRdoq') || num('vAq') || val('vDeblock').trim() || val('vX265').trim());
@@ -28,15 +32,16 @@ const proValues = () => !!(num('vPsyRd') || num('vPsyRdoq') || num('vAq') || val
 // Was beim Start an den Server geht (Profi-Werte nur in der Profi-Ansicht und nur mit dem passenden Encoder)
 export function enhanceCollect() {
   const fine = enhFineOK(), pro = fine && enhPro();
-  return {fine: fine ? val('vFine') : '', crop: on('vCrop'), deint: on('vDeint') ? 'auto' : '', denoise: val('vDenoise'), deband: on('vDeband'), tonemap: on('vTonemap'),
+  return {fine: fine ? val('vFine') : '', qsvTune: enhQsvOK() && on('vQsvTune'), crop: on('vCrop'), deint: on('vDeint') ? 'auto' : '', denoise: val('vDenoise'), deband: on('vDeband'), tonemap: on('vTonemap'),
     x265: pro ? {psyRd: num('vPsyRd'), psyRdoq: num('vPsyRdoq'), aqStrength: num('vAq'), deblock: val('vDeblock').trim(), extra: val('vX265').trim()} : {}};
 }
-export const enhAny = () => { const e = enhanceCollect(); return !!(e.fine || e.crop || e.deint || e.denoise || e.deband || e.tonemap || (e.x265 && (e.x265.psyRd || e.x265.psyRdoq || e.x265.aqStrength || e.x265.deblock || e.x265.extra))); };
+export const enhAny = () => { const e = enhanceCollect(); return !!(e.fine || e.qsvTune || e.crop || e.deint || e.denoise || e.deband || e.tonemap || (e.x265 && (e.x265.psyRd || e.x265.psyRdoq || e.x265.aqStrength || e.x265.deblock || e.x265.extra))); };
 
 const DENOISE = {light: 'leicht', medium: 'mittel', strong: 'stark'};
 export function enhSummary() {
   const e = enhanceCollect(), p = [];
   if (e.fine) p.push('Feintuning ' + (e.fine === 'anime' ? 'Anime' : 'Realfilm'));
+  if (e.qsvTune) p.push('Quick-Sync-Qualitätspaket');
   if (e.x265 && (e.x265.psyRd || e.x265.psyRdoq || e.x265.aqStrength || e.x265.deblock || e.x265.extra)) p.push('x265-Werte');
   if (e.crop) p.push('Ränder');
   if (e.deint) p.push('Zeilensprung');
@@ -112,12 +117,19 @@ export function enhBody(items) {
     if (items.length > 1) kids.push(h('div', {class: 'muted small'}, 'Die Untersuchung gilt für die erste Datei. Beim Umwandeln wird jede Datei einzeln untersucht.'));
   }
 
-  // Material (x265-Feintuning)
-  const fineOff = !fineOK;
-  kids.push(row('enhFine', 'Material (x265-Feintuning)', fineOK ? 'Erprobte x265-Werte für diese Art Material, mit 10 Bit. Am besten mit „Langsam“; bei Hardware-Encodern nicht möglich.' : '', pills('vFine', {'': 'Aus', film: 'Realfilm', anime: 'Anime'}, 'Material', fineOff ? {film: true, anime: true} : null),
-    {active: fineOK && !!val('vFine'), off: fineOff ? 'Gilt nur für H.265 auf der CPU. Wähle oben „H.265“ und den Encoder „CPU“.' : '', warn: fineOff,
-      rec: null}));
-  if (fineOK && val('vFine') && $('#vPreset').value !== 'slow') kids.push(h('div', {class: 'enhwarn small warn'}, icon('warn'), ' Das Feintuning ist für „Langsam“ gedacht. Bei schnelleren Stufen wirkt es nur teilweise.'));
+  // Material (x265-Feintuning) – für Quick Sync stattdessen das Qualitätspaket des Intel-Encoders
+  if (resolveBackend().id === 'qsv') {
+    const list = enhQsvList(), codecOK = ['hevc', 'h264'].includes($('#vCodec').value);
+    const off = !codecOK ? 'Gilt für H.264 und H.265 mit Quick Sync.' : !list.length ? 'Dein Treiber hat beim Erkennen keine dieser Einstellungen bestätigt – nicht nutzbar.' : '';
+    kids.push(row('enhQsv', 'Quick-Sync-Qualitätspaket', list.length ? 'Mehr B-Frames und Referenzbilder, adaptive Bildtypen und Vorausschau – nur, was dein Treiber getestet bestätigt hat (' + list.length + '). Etwas langsamer, oft besser bei gleicher Größe.' : '',
+      toggle('vQsvTune', 'Quick-Sync-Qualitätspaket', !!off), {active: on('vQsvTune') && !off, off, warn: !!off && codecOK}));
+  } else {
+    const fineOff = !fineOK;
+    kids.push(row('enhFine', 'Material (x265-Feintuning)', fineOK ? 'Erprobte x265-Werte für diese Art Material, mit 10 Bit. Am besten mit „Langsam“; bei Hardware-Encodern nicht möglich.' : '', pills('vFine', {'': 'Aus', film: 'Realfilm', anime: 'Anime'}, 'Material', fineOff ? {film: true, anime: true} : null),
+      {active: fineOK && !!val('vFine'), off: fineOff ? 'Gilt nur für H.265 auf der CPU. Wähle oben „H.265“ und den Encoder „CPU“ (mit Quick Sync gibt es stattdessen das Qualitätspaket).' : '', warn: fineOff,
+        rec: null}));
+    if (fineOK && val('vFine') && $('#vPreset').value !== 'slow') kids.push(h('div', {class: 'enhwarn small warn'}, icon('warn'), ' Das Feintuning ist für „Langsam“ gedacht. Bei schnelleren Stufen wirkt es nur teilweise.'));
+  }
 
   // Bildkorrekturen
   const cropRec = r && r.crop && r.crop.found ? 'gefunden: spart ' + r.crop.saved + ' %' : null;
@@ -222,4 +234,46 @@ export function wireEnhance() {
   d.append(h('div', {class: 'dlg wizbox', id: 'enhBox'}));
   d.addEventListener('click', ev => { if (ev.target === d) d.close(); });
   d.addEventListener('close', () => { PV.token++; PV.busy = false; });
+}
+
+// ---------- Wo wird gerechnet? (vorab, vor dem Start) ----------
+// Der Server baut denselben Plan wie später der Auftrag (POST /api/plan) und sagt je Schritt: CPU oder Hardware, und warum.
+const PLAN = {}; // Schlüssel → {state: 'run' | 'ok' | 'err', r, err}
+function planVideo() {
+  const r = resolveBackend();
+  return {container: $('#vContainer').value, codec: $('#vCodec').value, backend: r.id === 'copy' ? 'cpu' : r.id, crf: +$('#vCrf').value, preset: $('#vPreset').value,
+    bitDepth: +$('#vDepth').value, height: +$('#vHeight').value, hwDecode: $('#vHwDec').checked, enhance: enhanceCollect()};
+}
+export function planState(path) {
+  if (!path || $('#vCodec').value === 'copy') return null;
+  const video = planVideo(), key = JSON.stringify([path, video]);
+  if (PLAN[key]) return PLAN[key];
+  const keys = Object.keys(PLAN); if (keys.length > 40) delete PLAN[keys[0]];
+  const st = PLAN[key] = {state: 'run'};
+  api('/api/plan', {path, video}).then(r => { st.state = 'ok'; st.r = r; }).catch(e => { st.state = 'err'; st.err = e.message || String(e); }).finally(() => { if (JSON.stringify([path, planVideo()]) === key) cvRender(); });
+  return st;
+}
+// Hat der Plan Schritte, die trotz Hardware-Encoder auf der CPU laufen?
+export function planCpuSteps(path) { const st = planState(path); return st && st.state === 'ok' ? (st.r.cpu || []) : []; }
+// kurze Zeile für die Startleiste
+export function planBarNote(path) {
+  const c = planCpuSteps(path);
+  return c.length ? h('span', {class: 'warn', title: c.map(p => p.step + ': ' + (p.why || 'CPU')).join('\n')}, ' · Teile laufen auf der CPU: ' + c.map(p => p.step).join(', ')) : null;
+}
+// die Zeile „Ablauf“ in der Video-Karte
+export function planEl(path) {
+  const st = planState(path);
+  if (!st) return null;
+  if (st.state === 'run') return h('div', {class: 'enhplan muted small', role: 'status'}, h('span', {class: 'spin'}), ' Prüfe, wo gerechnet wird …');
+  if (st.state === 'err') return h('div', {class: 'enhplan muted small'}, 'Ablauf nicht ermittelbar: ' + st.err);
+  const r = st.r, cpuJob = r.backend === 'cpu', cpu = r.cpu || [];
+  const chip = p => h('span', {class: 'chip enhstep ' + (p.cpu && !cpuJob ? 'warn' : p.cpu ? '' : 'ok'), title: p.why || ''}, p.step + ': ' + p.where);
+  const kids = [h('div', {class: 'enhsteps'}, (r.where || []).map(chip))];
+  if (cpuJob) kids.push(h('div', {class: 'muted small'}, 'Alles läuft auf der CPU (so eingestellt).'));
+  else if (!cpu.length) kids.push(h('div', {class: 'okc small'}, '✓ Alles läuft in der Hardware (' + (r.where.find(p => p.step === 'Schreiben') || {where: ''}).where.split(' · ')[0] + ').'));
+  else kids.push(h('div', {class: 'enhwarn small warn'}, icon('warn'), ' Diese Schritte laufen auf der CPU und sind langsamer als der Rest:',
+    h('ul', {class: 'enhcpu'}, cpu.map(p => h('li', {}, h('b', {}, p.step), p.why ? ' – ' + p.why : '')))));
+  if (!cpuJob) kids.push(h('div', {class: 'muted small'}, 'Geht ein Weg bei einer Datei nicht, fällt das Programm zurück (erst Bilder zurückholen, dann die CPU lesen lassen). Das steht dann am Auftrag und im Verlauf.'));
+  (r.warnings || []).forEach(w => kids.push(h('div', {class: 'small warn'}, icon('warn'), ' ' + w)));
+  return h('div', {class: 'enhplan', 'data-plan': 'ok'}, kids);
 }

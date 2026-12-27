@@ -1,6 +1,6 @@
 import { $, BACKEND_FULL, S, api, fmtSize, fmtTime, refreshVideoUI, resolveBackend, saveSettings, toast, workingBackends } from './app.js';
 import { CV, cvRender } from './convert.js';
-import { enhFineOK, enhanceCollect } from './enhance.js';
+import { enhFineOK, enhQsvOK, enhanceCollect } from './enhance.js';
 import { qSetStage } from './crf.js';
 import { icon } from './icons.js';
 import { Q } from './quality.js';
@@ -33,15 +33,18 @@ function clipCandidates() {
   };
   const add = c => { if (c && out.length < 5) { c.id = 'v' + out.length; out.push(c); } };
   const FINE = {film: 'Feintuning Realfilm', anime: 'Feintuning Anime'};
-  add(mk(cur, stage, 'aktuell', null, enh.fine ? FINE[enh.fine] : ''));
+  const tag0 = enh.fine ? FINE[enh.fine] : enh.qsvTune ? 'Qualitätspaket' : '';
+  add(mk(cur, stage, 'aktuell', null, tag0));
   // x265-Feintuning gegenüber dem Standard vergleichen (nur H.265 auf der CPU)
   if (enhFineOK() && cur === 'cpu') {
     if (enh.fine) add(mk(cur, stage, 'ohne Feintuning', {...enh, fine: '', x265: {}}, 'ohne Feintuning'));
     else ['film', 'anime'].forEach(k => add(mk(cur, stage, 'mit Feintuning', {...enh, fine: k}, FINE[k])));
   }
-  workingBackends(codec).filter(id => id !== cur && (id !== 'cpu' || cur !== 'cpu')).forEach(id => add(mk(id, stage, 'anderer Encoder', {...enh, fine: '', x265: {}})));
-  if (at > 0) add(mk(cur, stages[at - 1], 'eine Stufe besser', null, enh.fine ? FINE[enh.fine] : ''));
-  if (at >= 0 && at < stages.length - 1) add(mk(cur, stages[at + 1], 'eine Stufe kleiner', null, enh.fine ? FINE[enh.fine] : ''));
+  // Quick-Sync-Qualitätspaket gegenüber dem Standard vergleichen
+  if (enhQsvOK() && cur === 'qsv') add(mk(cur, stage, enh.qsvTune ? 'ohne Qualitätspaket' : 'mit Qualitätspaket', {...enh, qsvTune: !enh.qsvTune}, enh.qsvTune ? 'ohne Qualitätspaket' : 'Qualitätspaket'));
+  workingBackends(codec).filter(id => id !== cur && (id !== 'cpu' || cur !== 'cpu')).forEach(id => add(mk(id, stage, 'anderer Encoder', {...enh, fine: '', qsvTune: false, x265: {}})));
+  if (at > 0) add(mk(cur, stages[at - 1], 'eine Stufe besser', null, tag0));
+  if (at >= 0 && at < stages.length - 1) add(mk(cur, stages[at + 1], 'eine Stufe kleiner', null, tag0));
   out.forEach((c, i) => { c.on = i < 3; });
   return out;
 }
@@ -84,7 +87,7 @@ function clipTake(c) {
   const stage = (CLIP.run && CLIP.run.variants.find(x => x.id === c.id) && c.stage) || null;
   setField('vPreset', v.preset);
   const e = v.enhance || {}, x = e.x265 || {};
-  setField('vFine', e.fine || ''); setField('vCrop', !!e.crop); setField('vDeint', e.deint === 'auto'); setField('vDenoise', e.denoise || ''); setField('vDeband', !!e.deband); setField('vTonemap', !!e.tonemap);
+  setField('vFine', e.fine || ''); setField('vQsvTune', !!e.qsvTune); setField('vCrop', !!e.crop); setField('vDeint', e.deint === 'auto'); setField('vDenoise', e.denoise || ''); setField('vDeband', !!e.deband); setField('vTonemap', !!e.tonemap);
   setField('vPsyRd', x.psyRd || ''); setField('vPsyRdoq', x.psyRdoq || ''); setField('vAq', x.aqStrength || ''); setField('vDeblock', x.deblock || ''); setField('vX265', x.extra || '');
   refreshVideoUI();
   const st = Q.STAGES.map(x => x[0]).find(id => Q.value(v.backend, v.codec, id) === v.crf);

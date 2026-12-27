@@ -151,6 +151,18 @@ export const INFO = {
     <p>Beide schalten <b>10 Bit</b> ein (weniger Banding), lassen das SAO-Filter aus (es verwischt Details), nutzen AQ-Modus 3 (mehr Bits für dunkle, flache Stellen) und weitere Feinheiten. Sie gelten für <b>H.265 auf der CPU</b> und sind für die Geschwindigkeit <b>„Langsam“</b> gedacht.</p>
     <p class="ex">Ehrlich: Der Unterschied ist meist klein (etwas schärfer bei gleicher Größe oder ein paar Prozent kleiner bei gleichem Eindruck) und kostet Rechenzeit. Ob es bei deiner Datei lohnt, zeigt der Probeclip.</p>
     <p class="muted small">Bei sehr körnigem Material ist H.265 ohnehin ineffizient: Dort lohnt „Rauschen mindern“ oder H.264.</p>`},
+  enhQsv: {t: 'Quick-Sync-Qualitätspaket', b: `<p>Der Intel-Encoder hat nicht die vielen Stellschrauben von x265, aber ein paar, die Qualität bei gleicher Größe bringen. Das Paket schaltet sie zusammen ein:</p>
+    <ul><li><b>Mehr B-Bilder und Referenzbilder</b> (<code>bf</code>, <code>refs</code>): bessere Vorhersage, kleinere Datei.</li>
+    <li><b>Adaptive Bildtypen</b> (<code>adaptive_i</code>, <code>adaptive_b</code>, <code>b_strategy</code>): der Encoder wählt Bildtypen nach dem Inhalt.</li>
+    <li><b>Erweiterte Bitratenregelung und Vorausschau</b> (<code>extbrc</code>, <code>look_ahead</code>): verteilt die Bits klüger über die Szenen.</li>
+    <li>Bei „Langsam“ nimmt der Encoder sein Preset <code>veryslow</code>.</li></ul>
+    <p>Beim Erkennen der Hardware wird <b>jede Einstellung einzeln mit deinem Treiber ausprobiert</b>. Es wird nur angeboten, was wirklich lief; was dein Treiber ablehnt, fehlt. Welche es bei dir sind, steht in „Einstellungen → Hardware → Diagnose“.</p>
+    <p class="ex">Ehrlich: Das ist <b>nicht</b> die Wirkung der x265-Werte (kein psy-rd, kein SAO-Aus). Der Gewinn ist meist moderat und kostet etwas Tempo. Ob es bei deiner Datei lohnt, zeigt der Probeclip mit „mit/ohne Qualitätspaket“.</p>`},
+  planWhere: {t: 'Ablauf: wo wird gerechnet?', b: `<p>Eine Umwandlung hat mehrere Schritte: <b>Lesen</b> der Datei, <b>Filter</b> (Ränder, Zeilensprung, Rauschen …), <b>Verkleinern</b> und <b>Schreiben</b>. Jeder Schritt läuft entweder auf der <b>Grafikeinheit</b> (Quick Sync) oder auf der <b>CPU</b>. Diese Zeile zeigt es vor dem Start, mit demselben Plan, den der Auftrag später benutzt.</p>
+    <ul><li><b>Grün:</b> läuft in der Hardware.</li>
+    <li><b>Gelb:</b> läuft auf der CPU, obwohl ein Hardware-Encoder gewählt ist. Der Grund steht dabei. Dann ist die Umwandlung langsamer, das Ergebnis aber nicht schlechter.</li></ul>
+    <p>Mit Quick Sync laufen <b>Ränder entfernen, Zeilensprung (bwdif-Ersatz) und leichtes Entrauschen</b> in der Grafikeinheit, wenn dein Treiber sie beim Erkennen bestätigt hat. <b>Telecine, Verläufe glätten, starkes Entrauschen und HDR → SDR</b> brauchen die CPU. Braucht auch nur ein Schritt die CPU, rechnen alle Filter dort, weil das Bild dafür zurückgeholt werden muss.</p>
+    <p class="muted small">Geht bei einer Datei ein Weg nicht (zum Beispiel lehnt der Treiber einen Filter ab), fällt das Programm zurück und schreibt das mit Grund an den Auftrag und in den Verlauf.</p>`},
   enhCrop: {t: 'Schwarze Ränder entfernen', b: `<p>Kinofilme haben oft schwarze Balken oben und unten (oder links und rechts). Sie enthalten kein Bild, kosten aber Platz und Rechenzeit. Das Programm misst die Balken an mehreren Stellen der Datei und schneidet sie ab.</p>${exPair('crop','Vorher: schwarze Balken','Nachher: abgeschnitten',['Bild mit schwarzen Balken oben und unten','Dasselbe Bild ohne Balken'])}${exNote}
     <ul><li>Geschnitten wird nur, was <b>überall</b> schwarz ist. Dunkle Szenen verfälschen das Ergebnis nicht.</li>
     <li>Jede Datei wird einzeln gemessen, auch in einem Stapel.</li>

@@ -40,7 +40,7 @@ const SWENC = {h264: 'libx264', hevc: 'libx265', av1: 'libsvtav1', vp9: 'libvpx-
 export const FIELDS = ['outMode', 'outDir', 'outStruct', 'exists', 'aFormat', 'aMode', 'aQuality', 'aBitrate', 'aFlac', 'aWav', 'aRate', 'aCh',
   'vContainer', 'vCodec', 'vBackend', 'vCrf', 'vQuality', 'vPreset', 'vDepth', 'vHeight', 'vAudioMode', 'vAudioCodec', 'vAudioKbps', 'vSubMode', 'vTrkRules',
   'vFine', 'vDenoise', 'vPsyRd', 'vPsyRdoq', 'vAq', 'vDeblock', 'vX265'];
-export const CHECKS = ['aCover', 'vHwDec', 'vCrop', 'vDeint', 'vDeband', 'vTonemap']; // „Quelldatei löschen“ wird bewusst NICHT gemerkt (verify.js, je Art, nur für diesen Besuch)
+export const CHECKS = ['aCover', 'vHwDec', 'vCrop', 'vDeint', 'vDeband', 'vTonemap', 'vQsvTune']; // „Quelldatei löschen“ wird bewusst NICHT gemerkt (verify.js, je Art, nur für diesen Besuch)
 // Namensmuster, Zusatz und Ersetzungen gehören je Art (Audio und Video getrennt)
 export const NAME_FIELDS = ['pattern', 'suffix', 'renRules'];
 export const NAME_EMPTY = {pattern: '', suffix: '', renRules: '[]'};
@@ -430,6 +430,8 @@ function encoderBadge(j) {
   else if (hw && j.status === 'running') mark = ' (warte auf ffmpeg …)';
   return `<span class="chip ${cls}" title="${esc(title)}">${hw ? ic('bolt') : ''}Schreiben: ${esc(who)} · ${esc(j.encoder)}${mark}</span>`;
 }
+// Schritte, die trotz Hardware-Encoder auf der CPU laufen (steht am Auftrag, damit nichts im Verborgenen bleibt)
+export function cpuSteps(j) { return j.kind === 'video' && j.backend && j.backend !== 'cpu' && j.backend !== 'copy' ? (j.where || []).filter(p => p.cpu) : []; }
 function decoderBadge(j) {
   if (j.kind !== 'video' || !j.decoder || j.encoder === 'copy') return '';
   if (j.decoder === 'hardware') {
@@ -539,18 +541,22 @@ function renderQueueNow() {
     }
     if (j.status === 'done' && j.sizeOut) meta.push(`${fmtSize(j.sizeIn)} → ${fmtSize(j.sizeOut)} (${Math.round(j.sizeOut / j.sizeIn * 100)} %)`);
     if (j.status === 'done') meta.push('Dauer ' + fmtTime((new Date(j.ended) - new Date(j.started)) / 1000));
-    if (j.hwDecodeFallback && j.status !== 'error') meta.push('<span class="muted">Lesen per Hardware ging bei dieser Datei nicht – die CPU liest, geschrieben wird trotzdem in Hardware</span>');
+    if ((j.fallbacks || []).length && j.status !== 'error') (j.fallbacks).forEach(f => meta.push('<span class="warn" title="Der geplante Weg ging bei dieser Datei nicht, das Programm ist zurückgefallen. Das Ergebnis ist gleich gut, nur langsamer.">↩ Rückfall: ' + esc(f) + '</span>'));
+    else if (j.hwDecodeFallback && j.status !== 'error') meta.push('<span class="muted">Lesen per Hardware ging bei dieser Datei nicht – die CPU liest, geschrieben wird trotzdem in Hardware</span>');
+    (j.enhance || []).forEach(n => meta.push('<span class="muted">' + esc(n) + '</span>'));
+    cpuSteps(j).forEach(p => meta.push('<span class="muted" title="' + esc(p.why || '') + '">Auf der CPU: ' + esc(p.step) + (p.why ? ' – ' + esc(p.why) : '') + '</span>'));
     if (j.status === 'done' && (j.checks || []).length && !j.checkFailed) meta.push('<span class="okc" title="' + esc(j.checks.map(c => c.note).join(' · ')) + '">✓ geprüft: ' + esc(j.checks.map(c => c.note.replace(/ \(.*$/, '')).join(' · ')) + '</span>');
     (j.warnings || []).forEach(w => meta.push('<span class="warn">' + esc(w) + '</span>'));
     const mv = j.status === 'queued' ? `<span class="qmove"><button class="small ghost" data-mv="${j.id}" data-how="top" title="An den Anfang der Warteschlange" aria-label="An den Anfang">Zuerst</button><button class="small ghost" data-mv="${j.id}" data-how="up" title="Eine Stelle nach vorn" aria-label="Nach vorn">${ic('up')}</button><button class="small ghost" data-mv="${j.id}" data-how="down" title="Eine Stelle nach hinten" aria-label="Nach hinten"><span class="flip">${ic('up')}</span></button><button class="small ghost" data-hold="${j.id}" data-on="${j.held ? 0 : 1}" title="${j.held ? 'Wieder zur Warteschlange freigeben' : 'Diesen Auftrag anhalten: er startet erst, wenn du ihn freigibst'}">${j.held ? 'Freigeben' : 'Anhalten'}</button></span>` : '';
     const act = mv + ((j.status === 'queued' || j.status === 'running') ? `<button class="small ghost" data-cancel="${j.id}" title="Bricht diesen Auftrag ab und löscht die unfertige Datei. Die Quelldatei bleibt unberührt.">Abbrechen</button>` : '');
-    const note = j.status === 'done' && (j.hwDecodeFallback || (j.warnings || []).length);
+    const note = j.status === 'done' && (j.hwDecodeFallback || (j.fallbacks || []).length || (j.warnings || []).length);
     return {id: j.id, cls: `job ${j.status}${note ? ' note' : ''}${j.kind === 'audio' ? ' norain' : ''}`, vol: `<div class="job-h">${kindBadge(j.kind)}<span class="n" title="${esc(j.input)}">${esc(j.name)}</span>${encoderBadge(j)}${decoderBadge(j)}${statusChip(j)}${act}</div>
       <div class="bar"><i data-w="${j.progress.toFixed(1)}"></i></div>
       <div class="job-m"><span>${j.progress.toFixed(1)} %</span>${meta.map(m => `<span>${m}</span>`).join('')}</div>
       ${j.error && j.status === 'error' ? `<div class="small badtxt">${esc(j.error)}</div>` : ''}
 `, det: `<details data-id="${j.id}" ${openDetails.has(j.id) ? 'open' : ''}><summary>Details</summary>
         <div class="small muted">Ziel: ${esc(j.output || '–')}</div>
+        ${(j.where || []).length ? `<div class="small muted">Ablauf: ${j.where.map(p => esc(p.step + ': ' + p.where) + (p.cpu && j.backend !== 'cpu' ? ' (CPU' + (p.why ? ': ' + esc(p.why) : '') + ')' : '')).join(' · ')}</div>` : ''}
         ${(j.attempts || []).length ? `<div class="small muted">Frühere Versuche:<br>${j.attempts.map(a => esc(a)).join('<br>')}</div>` : ''}
         ${(j.mapLines || []).length ? `<pre>${esc(j.mapLines.join('\n'))}</pre>` : ''}
         <div class="copyrow"><button type="button" class="small ghost" data-copy="cmd" data-id="${j.id}">Befehl kopieren</button><button type="button" class="small ghost" data-copy="log" data-id="${j.id}">Log kopieren</button></div>
