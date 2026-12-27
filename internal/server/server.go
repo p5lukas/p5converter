@@ -150,6 +150,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /api/clip/{id}/cancel", s.clipCancel)
 	mux.HandleFunc("GET /api/clip/{id}/img/{name}", s.clipImage)
 	mux.HandleFunc("POST /api/jobs", s.submit)
+	mux.HandleFunc("POST /api/plan", s.plan)
 	mux.HandleFunc("POST /api/prefilter", s.prefilterAnalyze)
 	mux.HandleFunc("POST /api/prefilter/preview", s.prefilterPreview)
 	mux.HandleFunc("GET /api/state", s.state)
@@ -373,6 +374,8 @@ func (s *Server) state(w http.ResponseWriter, r *http.Request) {
 func useDetected(v *build.VideoOpts, b hw.Backend) {
 	v.HWInit = b.Init
 	if b.ID == "qsv" {
+		v.GPUFilters = b.VPP
+		v.QsvTune = b.QsvTune[v.Codec]
 		if b.DecodeTested && !b.DecodeOK {
 			v.HWDecode = false
 		} else {

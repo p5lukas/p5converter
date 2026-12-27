@@ -1,5 +1,25 @@
 # Änderungen
 
+## 0.5.13 – 2026-12-27
+
+**Neu: Quick Sync als Hauptweg für „Bild verbessern“**
+- **Filter in der Grafikeinheit:** Mit Quick Sync und „Grafikkarte auch zum Lesen nutzen“ laufen **Schwarze Ränder entfernen**, **Zeilensprung beheben** (Quick-Sync-Entzeilen, „advanced“) und **leichtes/mittleres Rauschen mindern** über `vpp_qsv` in der GPU-Kette. Das Bild bleibt auf der GPU, das Tempo bleibt nah an Quick Sync ohne Filter. Nur Telecine-Rückrechnung, Verläufe glätten, starkes Entrauschen und HDR → SDR brauchen weiter die CPU. Braucht auch nur ein Schritt die CPU, rechnen alle Filter dort (das Bild muss dafür zurückgeholt werden).
+- **Bestätigt, nicht geraten:** Beim Erkennen der Hardware probiert das Programm jeden Quick-Sync-Filter und jede Option des Qualitätspakets einzeln mit dem echten Treiber aus (Diagnose unter Einstellungen → Hardware). Angeboten und benutzt wird nur, was lief; sonst übernimmt die CPU, mit Grund.
+- **Quick-Sync-Qualitätspaket** (Karte „Bild verbessern“, bei Quick Sync mit H.264/H.265 statt des x265-Feintunings): mehr B-Bilder und Referenzbilder, adaptive Bildtypen, erweiterte Bitratenregelung und Vorausschau; bei „Langsam“ das Preset `veryslow`. Ehrlich beschrieben: nicht die Wirkung der x265-Werte. Der **Probeclip** vergleicht „mit/ohne Qualitätspaket“ an deiner Datei; „Diese nehmen“ übernimmt es. Speicherbar in Voreinstellungen.
+
+**Neu: alles bleibt transparent**
+- **Vorab:** Die neue Zeile **„Ablauf“** in der Video-Karte zeigt vor dem Start, was wo läuft (Lesen, Ränder, Zeilensprung, Rauschen, Verkleinern, Schreiben: Quick Sync oder CPU). Läuft trotz Hardware-Encoder ein Schritt auf der CPU, steht er gelb dabei **mit Grund**, und die Startleiste nennt ihn („Teile laufen auf der CPU: …“). Der Plan kommt vom Server (`/api/plan`) und ist derselbe, den der Auftrag später benutzt. Erklärung (i) dazu.
+- **Am Auftrag und im Verlauf:** Jeder **Rückfall** steht mit Grund da (z. B. „Quick Sync lesen und filtern ging bei dieser Datei nicht → weiter mit: Bilder zurück in den Arbeitsspeicher, Filter auf der CPU (ffmpeg: …)“), im Verlauf als Chip „↩ Rückfall“ und im aufgeklappten Eintrag. Dazu der **Ablauf mit den CPU-Schritten und ihrem Grund** und die Entscheidungen der Bildoptionen („Schwarze Ränder entfernt: …“). Die Verlaufssuche findet auch den Rückfalltext.
+
+**Geändert**
+- Der erste Versuch mit Bildfiltern ist bei Quick Sync wieder die ganze GPU-Kette (vorher gleich Bilder zurückholen). Ist ein Versuch identisch mit dem vorigen (z. B. weil ein Filter die CPU braucht), läuft er nicht doppelt.
+- Die Filterliste von ffmpeg wird beim Start bis zu dreimal abgefragt; ist sie nicht lesbar, sperrt der Server keine Option (ffmpeg meldet dann selbst, was fehlt).
+
+**Tests**
+- Go: Plan und Kette für Quick Sync (alles in der GPU, gemischt → CPU, nicht bestätigt, Telecine, Paket, Vorab-Plan), Erkennung mit Test-ffmpeg (Filter und Optionen einzeln, Paket zusammen), Aufträge mit Rückfall (Filter abgelehnt, identischer Versuch), `/api/plan`, Verlaufseintrag.
+- UI: `tools/ui-check-where.js` in allen fünf Ansichten (Quick Sync im Browser nachgestellt, da die Sandbox keine Intel-Grafik hat).
+- **Nicht geprüft (nur dein Server kann das):** Quick Sync und die `vpp_qsv`-Filter auf echter Hardware (i9-9900, UHD 630), ob dein Treiber die Optionen des Pakets annimmt, die Stärke der GPU-Filter (leicht = 20, mittel = 45) und der Qualitätsgewinn des Pakets.
+
 ## 0.5.12 – 2026-12-26
 
 **Neu: „Bild verbessern“ (Video, Konvertieren-Seite)**

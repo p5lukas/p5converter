@@ -24,6 +24,12 @@ type VideoOpts struct {
 	// normal memory (hwdownload) before the software filters.
 	HWDecodeMode string `json:"-"`
 	AV1Aom       bool   `json:"av1Aom"` // use libaom instead of SVT-AV1 on cpu
+	// GPUFilters: which vpp_qsv filters the hardware detection confirmed (crop, deint, denoise); QsvTune: the Quick Sync encoder
+	// options it confirmed for this codec. Both are set by the server, never by the client.
+	GPUFilters []string `json:"-"`
+	QsvTune    []string `json:"-"`
+	// PlanOnly: only the plan (where each step runs) is wanted, not working arguments; per-file values are assumed.
+	PlanOnly bool `json:"-"`
 	// Enhance: picture improvements and x265 fine tuning (all off by default); see enhance.go.
 	Enhance Enhance `json:"enhance"`
 	// HWInit are extra ffmpeg input options found by the hardware detection (e.g. Quick Sync via a VAAPI device).
@@ -80,6 +86,8 @@ type Plan struct {
 	// Tonemapped: the plan converts HDR to SDR (the output is tagged BT.709).
 	Tonemapped bool
 	Warnings   []string
+	// Where: for every step of the conversion where it runs (CPU or hardware) and why; shown before the start and on the job.
+	Where []Place
 }
 
 var encoderNames = map[string]map[string]string{
@@ -249,10 +257,22 @@ func videoEncodeArgs(o VideoOpts, vs *ffmpeg.Stream, plan *Plan) ([]string, erro
 	plan.Encoder = enc
 
 	e := o.Enhance
+	if o.PlanOnly { // no file was looked at: assume the options will apply
+		if e.Crop && e.CropRect == "" {
+			e.CropRect = "plan"
+		}
+		if e.Deint != "" && e.DeintMode == "" {
+			e.DeintMode = "bwdif"
+		}
+	}
 	fineOn := o.Backend == "cpu" && o.Codec == "hevc" && enc == "libx265"
 	if !fineOn && (e.Fine != "" || !e.X265.empty()) {
 		plan.Warnings = append(plan.Warnings, "Das x265-Feintuning gilt nur für HEVC auf der CPU – bei diesem Encoder ausgelassen")
 		e.Fine, e.X265 = "", X265Opts{}
+	}
+	if e.QsvTune && o.Backend != "qsv" {
+		plan.Warnings = append(plan.Warnings, "Das Quick-Sync-Qualitätspaket gilt nur für Quick Sync – bei diesem Encoder ausgelassen")
+		e.QsvTune = false
 	}
 	ten := o.BitDepth == 10 || (o.BitDepth == 0 && (vs.BitDepth > 8 || (fineOn && e.Fine != "")))
 	if ten && (o.Codec == "h264" && o.Backend != "cpu" || o.Codec == "vp9" && o.Backend != "cpu") {
@@ -264,8 +284,20 @@ func videoEncodeArgs(o VideoOpts, vs *ffmpeg.Stream, plan *Plan) ([]string, erro
 	}
 	plan.TenBit = ten
 
-	pre, post := enhanceFilters(e, vs, ten, plan)
-	if len(pre)+len(post) > 0 && o.HWDecode && o.HWDecodeMode != "download" && o.Backend != "cpu" && o.Backend != "amf" {
+	// Quick Sync can do crop, deinterlacing and light denoising itself (vpp_qsv, the frames stay on the GPU). Everything else needs
+	// software filters: then all filters run on the CPU and the frames come back from the GPU first.
+	var g vppEnh
+	pre, post, tp := softwareFilters(e, vs, ten)
+	if o.Backend == "qsv" && o.HWDecode && o.HWDecodeMode != "download" && e.Wants() {
+		gg, rest := splitVPP(e, o.GPUFilters, o.PlanOnly)
+		if rpre, rpost, rtp := softwareFilters(rest, vs, ten); len(rpre)+len(rpost) == 0 {
+			g, pre, post, tp = gg, rpre, rpost, rtp
+		}
+	}
+	plan.Warnings = append(plan.Warnings, tp.Warnings...)
+	plan.Tonemapped = tp.Tonemapped
+	swFilters := len(pre)+len(post) > 0
+	if swFilters && o.HWDecode && o.HWDecodeMode != "download" && o.Backend != "cpu" && o.Backend != "amf" {
 		o.HWDecodeMode = "download" // the filters are software filters: the frames must come back from the GPU first
 	}
 	vf := append([]string{}, pre...)
@@ -296,6 +328,7 @@ func videoEncodeArgs(o VideoOpts, vs *ffmpeg.Stream, plan *Plan) ([]string, erro
 		crf = "23"
 	}
 	pi := presetIndex(o.Preset) // 0 slow .. 3 veryfast
+	qsvTune := false
 	enargs := []string{"-c:v", enc}
 
 	switch o.Backend {
@@ -341,10 +374,7 @@ func videoEncodeArgs(o VideoOpts, vs *ffmpeg.Stream, plan *Plan) ([]string, erro
 		default:
 			// whole chain on the GPU: software filters cannot read Quick Sync frames
 			vf = nil
-			var vpp []string
-			if scaleH > 0 && scaleW > 0 {
-				vpp = append(vpp, fmt.Sprintf("w=%d", scaleW), fmt.Sprintf("h=%d", scaleH))
-			}
+			vpp := g.args(scaleW, scaleH)
 			if (vs.BitDepth > 8) != ten {
 				vpp = append(vpp, "format="+hwPix)
 			}
@@ -352,7 +382,21 @@ func videoEncodeArgs(o VideoOpts, vs *ffmpeg.Stream, plan *Plan) ([]string, erro
 				vf = []string{"vpp_qsv=" + strings.Join(vpp, ":")}
 			}
 		}
-		enargs = append(enargs, "-preset", []string{"slow", "medium", "fast", "veryfast"}[pi], "-global_quality", crf)
+		qpreset := []string{"slow", "medium", "fast", "veryfast"}[pi]
+		if e.QsvTune && (o.Codec == "hevc" || o.Codec == "h264") {
+			if len(o.QsvTune) == 0 {
+				plan.Warnings = append(plan.Warnings, "Quick-Sync-Qualitätspaket: dein Treiber hat keine der Einstellungen bestätigt – ausgelassen")
+			} else {
+				qsvTune = true
+				if pi == 0 {
+					qpreset = "veryslow"
+				}
+			}
+		}
+		enargs = append(enargs, "-preset", qpreset, "-global_quality", crf)
+		if qsvTune {
+			enargs = append(enargs, QsvTuneArgs(o.QsvTune)...)
+		}
 		if ten && o.Codec == "hevc" {
 			enargs = append(enargs, "-profile:v", "main10")
 		}
@@ -396,6 +440,10 @@ func videoEncodeArgs(o VideoOpts, vs *ffmpeg.Stream, plan *Plan) ([]string, erro
 		out = append(out, "-vf", strings.Join(vf, ","))
 	}
 	out = append(out, enargs...)
+	if o.HWDecodeMode == "download" || !o.HWDecode {
+		g = vppEnh{} // nothing runs inside vpp_qsv in these modes
+	}
+	plan.Where = buildWhere(o, e, vs, plan, g, swFilters, scaleH, qsvTune)
 
 	return out, nil
 }

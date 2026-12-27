@@ -2,7 +2,7 @@ import { $, BACKEND_FULL, S, api, encoderName, fmtSize, hwResult, infoBtn, openB
 import { CV, cvNameList, cvPopFill, cvPopPlace, cvRow, cvTrackRow } from './convert-tracks.js';
 import { openClip } from './clip.js';
 import { qCurrent, qSetStage } from './crf.js';
-import { enhAny, enhBody, enhSummary } from './enhance.js';
+import { enhAny, enhBody, enhSummary, planBarNote, planEl } from './enhance.js';
 import { EXISTS_HINT, VSTEPS, applySteps, vGo } from './flow.js';
 import { icon } from './icons.js';
 import { LIB, LIBUI } from './library.js';
@@ -292,6 +292,8 @@ function cvVideoTable(items) {
     vRows.push(cvRow('Encoder', h('span', {class: 'muted small'}, avail.length ? 'Gefunden: ' + avail.join(', ') : hwResult().done ? 'keine Hardware gefunden' : 'Hardware-Erkennung läuft …'),
       h('div', {class: 'cvafter'}, cvPills('vBackend', {auto: 'Automatisch'}, 'Encoder', true), h('span', {class: 'muted small'}, 'Wird verwendet: ', h('b', {}, encoderName(r.id, codec)), ' · ', BACKEND_FULL[r.id] || r.id, r.pref ? ' (bevorzugt laut Einstellungen)' : ''),
         r.id !== 'cpu' ? h('label', {class: 'check'}, cvCheck('vHwDec'), h('span', {}, 'Grafikkarte auch zum Lesen nutzen (fällt bei Fehler automatisch zurück)')) : null)));
+    const pe = planEl(ex.f.path);
+    if (pe) vRows.push(cvRow('Ablauf', null, pe, {info: 'planWhere'}));
   }
   // Ton und Untertitel
   const FOLD = 6;
@@ -379,7 +381,8 @@ function cvBar(files, items) {
     if (items && items.length) { const all = items.filter(x => x.plan); if (all.length) parts.push(trkSumText(trkSum(all), all)); }
   } else parts.push(CV_AFMT[$('#aFormat').value] || '');
   const un = cvUnreviewed();
-  fill($('#startInfo'), parts.filter(Boolean).join(' · '), un ? h('span', {class: 'warn'}, ' · ' + (un === 1 ? '1 Gruppe' : un + ' Gruppen') + ' noch nicht kontrolliert') : null);
+  const cpuNote = S.world === 'video' && items && items.length && $('#vCodec').value !== 'copy' ? planBarNote(items[0].f.path) : null;
+  fill($('#startInfo'), parts.filter(Boolean).join(' · '), cpuNote, un ? h('span', {class: 'warn'}, ' · ' + (un === 1 ? '1 Gruppe' : un + ' Gruppen') + ' noch nicht kontrolliert') : null);
   const custom = $('#outMode').value === 'custom' && !$('#outDir').value.trim();
   $('#start').disabled = !n || custom;
   $('#start').title = !n ? 'Zuerst Dateien hinzufügen' : custom ? 'Zielordner angeben' : '';

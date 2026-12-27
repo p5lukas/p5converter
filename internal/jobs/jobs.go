@@ -88,6 +88,10 @@ type Job struct {
 	Log      []string `json:"log,omitempty"`
 	// Enhance: what the picture options decided for this file (black bars cut, interlacing removed …), shown on the job.
 	Enhance []string `json:"enhance,omitempty"`
+	// Where: for each step where it ran (CPU or hardware) and why; Fallbacks: every time a way did not work and the next one was
+	// taken (shown at the job and kept in the history).
+	Where     []build.Place `json:"where,omitempty"`
+	Fallbacks []string      `json:"fallbacks,omitempty"`
 	// Phase: "check" while the result is being verified (the conversion itself is finished).
 	Phase string `json:"phase,omitempty"`
 	// Checks: what the control after the conversion found; CheckFailed = at least one failed (the source is then kept).
@@ -245,6 +249,7 @@ func (m *Manager) Snapshot() []Job {
 			c.Log, c.MapLines, c.Cmd = nil, nil, ""
 			c.Warnings = append([]string(nil), j.Warnings...)
 			c.Checks = append([]Check(nil), j.Checks...)
+			c.Where, c.Fallbacks = append([]build.Place(nil), j.Where...), append([]string(nil), j.Fallbacks...)
 			out[i] = c
 			continue
 		}
@@ -253,6 +258,7 @@ func (m *Manager) Snapshot() []Job {
 		c.MapLines = append([]string(nil), j.MapLines...)
 		c.Warnings = append([]string(nil), j.Warnings...)
 		c.Checks = append([]Check(nil), j.Checks...)
+		c.Where, c.Fallbacks = append([]build.Place(nil), j.Where...), append([]string(nil), j.Fallbacks...)
 		if len(c.Log) > 25 && c.Status == "running" {
 			c.Log = c.Log[len(c.Log)-25:]
 		}
@@ -403,6 +409,7 @@ func (m *Manager) finish(j *Job) {
 	c.Log = append([]string(nil), j.Log...)
 	c.Warnings = append([]string(nil), j.Warnings...)
 	c.Checks = append([]Check(nil), j.Checks...)
+	c.Where, c.Fallbacks = append([]build.Place(nil), j.Where...), append([]string(nil), j.Fallbacks...)
 	m.mu.Unlock()
 	m.OnFinish(c)
 }
@@ -599,15 +606,28 @@ func (m *Manager) prepare(ctx context.Context, j *Job) (info *ffmpeg.Info, out s
 	return info, out, newDirs, true
 }
 
-// convert tries the attempts in order until one works (hardware decoding may fail on some GPUs).
+// convert tries the attempts in order until one works (hardware decoding may fail on some GPUs). Every step down is written to
+// the job (Fallbacks), so the page and the history say that the planned way did not work and what ran instead.
 func (m *Manager) convert(ctx context.Context, j *Job, info *ffmpeg.Info, tmp string) ([]string, error) {
 	attempts := m.attemptsFor(j)
 	var usedArgs []string
 	var err error
+	prev := "" // arguments of the attempt that just failed
+	var failed *attempt
+	failedErr := ""
 	for i, a := range attempts {
 		args, e := m.buildArgs(ctx, j, info, tmp, a)
 		if e != nil {
 			return nil, e
+		}
+		if i > 0 && strings.Join(args, "\x00") == prev {
+			continue // the same command again would fail the same way (e.g. "download" is what "full" already turned into)
+		}
+		prev = strings.Join(args, "\x00")
+		if failed != nil { // the way before did not work: say what runs now instead
+			f, fe, next := *failed, failedErr, a.label
+			m.update(j, func() { j.Fallbacks = append(j.Fallbacks, fallbackText(f, next, fe)) })
+			failed = nil
 		}
 		m.update(j, func() {
 			switch {
@@ -630,8 +650,9 @@ func (m *Manager) convert(ctx context.Context, j *Job, info *ffmpeg.Info, tmp st
 		if err == nil || m.wasCancelled(j) || ctx.Err() != nil || i == len(attempts)-1 {
 			break
 		}
-		// this way did not work: note it quietly and try the next one
+		// this way did not work: note it and try the next one
 		jlog.Warnf("Auftrag %s: %s nicht möglich, neuer Versuch. ffmpeg: %s", j.ID, a.label, j.Error)
+		failed, failedErr = &attempts[i], j.Error
 		m.update(j, func() {
 			j.Attempts = append(j.Attempts, a.label+" nicht möglich – "+j.Error)
 			j.Log = append(j.Log, "--- "+a.label+" fehlgeschlagen, neuer Versuch ---")
@@ -641,9 +662,25 @@ func (m *Manager) convert(ctx context.Context, j *Job, info *ffmpeg.Info, tmp st
 	return usedArgs, err
 }
 
+// fallbackText is the plain sentence for one step down: what was planned, what ffmpeg said (short), what runs now.
+func fallbackText(a attempt, next, ffErr string) string {
+	reason := ffErr
+	if i := strings.IndexAny(reason, "\n"); i >= 0 {
+		reason = reason[:i]
+	}
+	if r := []rune(reason); len(r) > 140 {
+		reason = string(r[:140]) + "…"
+	}
+	t := a.label + " ging bei dieser Datei nicht → weiter mit: " + next
+	if reason = strings.TrimSpace(reason); reason != "" {
+		t += " (ffmpeg: " + reason + ")"
+	}
+	return t
+}
+
 // attemptsFor lists the ways to run this job: plain software decoding, or the hardware chain when it was asked for.
 func (m *Manager) attemptsFor(j *Job) []attempt {
-	attempts := []attempt{{}}
+	attempts := []attempt{{label: "Lesen auf der CPU"}}
 	if j.Kind != "video" {
 		return attempts
 	}
@@ -651,24 +688,28 @@ func (m *Manager) attemptsFor(j *Job) []attempt {
 	if !v.HWDecode || v.Backend == "cpu" || v.Codec == "copy" {
 		return attempts
 	}
-	if v.Enhance.Wants() && v.Backend != "amf" {
-		// picture filters are software filters: the frames must come back from the GPU, the all-on-GPU chain does not apply
-		if name, ok := gpuNames[v.Backend]; ok {
-			return []attempt{
-				{true, "download", name + " lesen (Bilder zurück in den Arbeitsspeicher)"},
-				{false, "", ""},
-			}
+	name, isGPU := gpuNames[v.Backend]
+	if v.Enhance.Wants() && v.Backend != "amf" && isGPU {
+		// Picture filters: with Quick Sync the confirmed filters (crop, deinterlacing, light denoising) run inside the GPU chain; the
+		// rest needs software filters, then the frames come back from the GPU (the build decides that by itself).
+		out := []attempt{
+			{true, "download", name + " lesen (Bilder zurück in den Arbeitsspeicher, Filter auf der CPU)"},
+			{false, "", "Lesen auf der CPU"},
 		}
+		if v.Backend == "qsv" && len(v.GPUFilters) > 0 {
+			out = append([]attempt{{true, "full", name + " lesen und filtern (alles auf der Hardware)"}}, out...)
+		}
+		return out
 	}
-	if name, ok := gpuNames[v.Backend]; ok {
+	if isGPU {
 		// qsv, vaapi, nvenc: first everything on the GPU, then frames copied back to normal memory, last the CPU reads
 		return []attempt{
 			{true, "full", name + " lesen (alles auf der Hardware)"},
 			{true, "download", name + " lesen (Bilder zurück in den Arbeitsspeicher)"},
-			{false, "", ""},
+			{false, "", "Lesen auf der CPU"},
 		}
 	}
-	return []attempt{{true, "", "Hardware-Decoding"}, {false, "", ""}}
+	return []attempt{{true, "", "Hardware-Decoding"}, {false, "", "Lesen auf der CPU"}}
 }
 
 // buildArgs turns one attempt into the ffmpeg arguments and reports the encoder ffmpeg will use.
@@ -686,7 +727,9 @@ func (m *Manager) buildArgs(ctx context.Context, j *Job, info *ffmpeg.Info, tmp 
 	if err != nil {
 		return nil, err
 	}
-	m.update(j, func() { j.Backend, j.Encoder, j.Warnings = plan.Backend, plan.Encoder, plan.Warnings })
+	m.update(j, func() {
+		j.Backend, j.Encoder, j.Warnings, j.Where = plan.Backend, plan.Encoder, plan.Warnings, plan.Where
+	})
 	return plan.Args, nil
 }
 

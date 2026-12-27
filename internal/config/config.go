@@ -87,7 +87,7 @@ var presetFields = map[string][]string{
 	"audio": {"aFormat", "aMode", "aQuality", "aBitrate", "aFlac", "aWav", "aRate", "aCh", "aCover", "pattern", "suffix", "renRules"},
 	"video": {"vContainer", "vCodec", "vBackend", "vCrf", "vQuality", "vPreset", "vDepth", "vHeight", "vHwDec",
 		"vAudioMode", "vAudioCodec", "vAudioKbps", "vAudioLangs", "vSubMode", "vSubLangs", "vTrkRules", "pattern", "suffix", "renRules",
-		"vFine", "vCrop", "vDeint", "vDenoise", "vDeband", "vTonemap", "vPsyRd", "vPsyRdoq", "vAq", "vDeblock", "vX265"},
+		"vFine", "vQsvTune", "vCrop", "vDeint", "vDenoise", "vDeband", "vTonemap", "vPsyRd", "vPsyRdoq", "vAq", "vDeblock", "vX265"},
 }
 
 func Defaults() Settings {

@@ -22,8 +22,10 @@ import (
 	"time"
 
 	"github.com/p5lukas/p5converter/internal/auth"
+	"github.com/p5lukas/p5converter/internal/build"
 	"github.com/p5lukas/p5converter/internal/config"
 	"github.com/p5lukas/p5converter/internal/ffmpeg"
+	"github.com/p5lukas/p5converter/internal/jobs"
 	"github.com/p5lukas/p5converter/internal/logs"
 	"github.com/p5lukas/p5converter/internal/version"
 	"github.com/p5lukas/p5converter/web"
@@ -1221,5 +1223,65 @@ func TestEnhanceAPI(t *testing.T) {
 	}
 	if r := post(t, ts, "/api/prefilter/preview", map[string]any{"path": "/etc/passwd", "enhance": map[string]any{}}, nil); r.StatusCode != 403 {
 		t.Errorf("Vorschau außerhalb: %d", r.StatusCode)
+	}
+}
+
+// Plan before the start: the page learns where each step runs. On a CPU job nothing is a surprise; an encoder this system cannot
+// use is refused; "copy" has nothing to plan; paths outside the roots are refused.
+func TestPlanAPI(t *testing.T) {
+	root := t.TempDir()
+	_, ts := newTestServer(t, []string{root})
+	src := filepath.Join(root, "balken.mp4")
+	if out, err := exec.Command("ffmpeg", "-v", "error", "-y", "-f", "lavfi", "-i", "testsrc=duration=6:size=640x360:rate=12",
+		"-vf", "drawbox=0:0:640:50:black:fill,drawbox=0:310:640:50:black:fill", "-c:v", "libx264", "-pix_fmt", "yuv420p", src).CombinedOutput(); err != nil {
+		t.Skipf("kein Testvideo: %v %s", err, out)
+	}
+	type place struct {
+		Step, Where, Why string
+		CPU              bool
+	}
+	var got struct {
+		Where    []place  `json:"where"`
+		CPU      []place  `json:"cpu"`
+		Warnings []string `json:"warnings"`
+		Backend  string   `json:"backend"`
+		Encoder  string   `json:"encoder"`
+	}
+	r := post(t, ts, "/api/plan", map[string]any{"path": src, "video": map[string]any{"codec": "hevc", "backend": "cpu", "crf": 24, "preset": "slow", "enhance": map[string]any{"crop": true, "fine": "film"}}}, nil)
+	if r.StatusCode != 200 {
+		t.Fatalf("Plan: %d", r.StatusCode)
+	}
+	if err := json.NewDecoder(r.Body).Decode(&got); err != nil {
+		t.Fatal(err)
+	}
+	steps := map[string]place{}
+	for _, p := range got.Where {
+		steps[p.Step] = p
+	}
+	if !steps["Schwarze Ränder"].CPU || !steps["Lesen"].CPU || !strings.Contains(steps["Schreiben"].Why, "x265") || len(got.CPU) != 0 || got.Encoder != "libx265" {
+		t.Errorf("CPU-Plan: %+v", got)
+	}
+	if r := post(t, ts, "/api/plan", map[string]any{"path": src, "video": map[string]any{"codec": "copy"}}, nil); r.StatusCode != 200 {
+		t.Errorf("copy: %d", r.StatusCode)
+	}
+	if r := post(t, ts, "/api/plan", map[string]any{"path": src, "video": map[string]any{"codec": "hevc", "backend": "nvenc", "enhance": map[string]any{}}}, nil); r.StatusCode != 400 {
+		t.Errorf("nicht nutzbarer Encoder: %d", r.StatusCode)
+	}
+	if r := post(t, ts, "/api/plan", map[string]any{"path": src, "video": map[string]any{"codec": "hevc", "enhance": map[string]any{"denoise": "extrem"}}}, nil); r.StatusCode != 400 {
+		t.Errorf("falsche Stufe: %d", r.StatusCode)
+	}
+	if r := post(t, ts, "/api/plan", map[string]any{"path": "/etc/passwd", "video": map[string]any{"codec": "hevc"}}, nil); r.StatusCode != 403 {
+		t.Errorf("Pfad außerhalb: %d", r.StatusCode)
+	}
+}
+
+// The history keeps where each step ran, the picture decisions and every fallback.
+func TestHistoryEntryKeepsTransparency(t *testing.T) {
+	j := jobs.Job{ID: "1", Kind: "video", Status: "done", Ended: time.Now(), Started: time.Now().Add(-5 * time.Second),
+		Where:     []build.Place{{Step: "Rauschen mindern", Where: "CPU", Why: "x", CPU: true}},
+		Fallbacks: []string{"Quick Sync lesen und filtern ging bei dieser Datei nicht → weiter mit: …"}, Enhance: []string{"Schwarze Ränder entfernt"}}
+	e := historyEntry(j)
+	if len(e.Where) != 1 || !e.Where[0].CPU || len(e.Fallbacks) != 1 || len(e.Enhance) != 1 {
+		t.Errorf("Verlaufseintrag: %+v", e)
 	}
 }

@@ -1181,3 +1181,11 @@ dialog.enhdlg{width:min(1100px,100vw)}
 .spin{display:inline-block;width:12px;height:12px;border:2px solid var(--line);border-top-color:var(--accent);border-radius:50%;animation:enhspin .8s linear infinite;vertical-align:-2px}
 @keyframes enhspin{to{transform:rotate(360deg)}}
 @media(prefers-reduced-motion:reduce){.spin{animation:none}}
+
+/* Ablauf: wo wird gerechnet (Video-Karte), im Verlauf und am Auftrag */
+.enhplan { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
+.enhsteps { display: flex; flex-wrap: wrap; gap: 6px; }
+.enhstep { white-space: normal; overflow-wrap: anywhere; }
+.enhcpu { margin: 4px 0 0 18px; padding: 0; }
+.enhcpu li { margin: 2px 0; overflow-wrap: anywhere; }
+.histwhere { overflow-wrap: anywhere; }

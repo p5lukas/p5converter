@@ -1,5 +1,11 @@
 [
   {
+    "id": "v0513-quick-sync-transparenz",
+    "version": "0.5.13",
+    "title": "Version 0.5.13: Quick Sync zuerst, alles transparent",
+    "text": "Mit Quick Sync laufen schwarze Ränder entfernen, Zeilensprung beheben und leichtes Rauschen mindern jetzt in der Grafikeinheit, wenn dein Treiber sie beim Erkennen bestätigt hat. Neu ist das Quick-Sync-Qualitätspaket (mehr B-Bilder, Vorausschau und mehr) für bessere Qualität bei gleicher Größe, im Probeclip vergleichbar. Und alles ist transparent: Vor dem Start zeigt die Zeile „Ablauf“, was auf der CPU und was in der Hardware läuft, samt Grund. Im Verlauf steht jeder Rückfall und welche Schritte auf der CPU liefen."
+  },
+  {
     "id": "v0512-bild-verbessern",
     "version": "0.5.12",
     "title": "Version 0.5.12: Bild verbessern",

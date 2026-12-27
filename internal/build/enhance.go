@@ -29,6 +29,9 @@ type Enhance struct {
 	Tonemap bool `json:"tonemap"`
 	// X265: the professional mode, single values on top of the Fine bundle (zero value = bundle default).
 	X265 X265Opts `json:"x265"`
+	// QsvTune: the Quick Sync quality pack (more B frames and references, adaptive frame types, look-ahead – only what the
+	// driver confirmed). Counterpart of Fine for the Intel encoder.
+	QsvTune bool `json:"qsvTune"`
 
 	CropRect  string `json:"-"`
 	DeintMode string `json:"-"`
@@ -126,6 +129,13 @@ func isHDR(vs *ffmpeg.Stream) bool {
 
 // IsHDR is the exported form for the server and the UI info.
 func IsHDR(vs *ffmpeg.Stream) bool { return vs != nil && isHDR(vs) }
+
+// softwareFilters runs enhanceFilters with a scratch plan, so the caller can decide whether to keep the result.
+func softwareFilters(e Enhance, vs *ffmpeg.Stream, ten bool) (pre, post []string, tp *Plan) {
+	tp = &Plan{}
+	pre, post = enhanceFilters(e, vs, ten, tp)
+	return pre, post, tp
+}
 
 // enhanceFilters returns the software filters in the order that works best (deinterlace, crop, tone mapping, denoise) and the
 // ones that belong behind the resize (deband). It also collects notes for the plan.
