@@ -1,5 +1,11 @@
 [
   {
+    "id": "v0514-name-ziel",
+    "version": "0.5.14",
+    "title": "Version 0.5.14: Name & Ziel ist einfacher",
+    "text": "Statt drei sich überschneidender Fragen gibt es jetzt eine: neben dem Original speichern, in einem anderen Ordner speichern oder das Original ersetzen. Ist der Name schon vergeben, bekommt die neue Datei eine Nummer; ein Häkchen überspringt bereits umgewandelte Dateien. „Zieldatei überschreiben“ gibt es nicht mehr. Alte Voreinstellungen werden richtig übernommen, mit Hinweis."
+  },
+  {
     "id": "v0513-quick-sync-transparenz",
     "version": "0.5.13",
     "title": "Version 0.5.13: Quick Sync zuerst, alles transparent",

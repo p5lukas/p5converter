@@ -1,5 +1,17 @@
 # Änderungen
 
+## 0.5.14 – 2026-12-29
+
+**Geändert: „Name & Ziel“ ist eine Frage statt drei**
+- Statt „Speichern“, „Original“ und „Wenn die Datei schon da ist“ gibt es **eine Wahl mit drei Wegen**: **Neben dem Original** (Original bleibt; ist der Name vergeben, wird „(2)“ angehängt), **In einem anderen Ordner** (Original bleibt; hier Zielordner und Struktur) und **Original ersetzen** (nach bestandener Prüfung; keine Ordnerwahl, kein Namenszusatz, deutliche Warnung). Gilt für Video und Ton.
+- „Weitere Optionen“ entfällt. Übrig bleibt das Häkchen **„Schon umgewandelte überspringen“**. **„Zieldatei überschreiben“ ist in der Oberfläche nicht mehr wählbar.**
+- **Alte Voreinstellungen** und gespeicherte Werte werden weiter richtig gelesen: „eigener Ordner“ mit „Original löschen“ ergibt nur noch „anderer Ordner“ (das Original bleibt), „überschreiben“ wird zu „nummerieren“. In beiden Fällen steht ein Hinweis in der Karte.
+- Neuer Info-Text (i) erklärt die drei Wege; Zusammenfassung und Start-Warnungen angepasst.
+
+**Tests**
+- Neu: `tools/ui-check-dest.js` (alle fünf Ansichten, Video und Ton: Wege, Ordner, Ersetzen, Überspringen, alter Stand, gesendeter Auftrag). Angepasst: convert, tracks, forced, verify, ui-check.
+- **Nicht geprüft:** Safari/iOS-Web-App, Windows-App.
+
 ## 0.5.13 – 2026-12-27
 
 **Neu: Quick Sync als Hauptweg für „Bild verbessern“**

@@ -33,7 +33,6 @@ export function showStep(id, keepScroll) {
   applySteps();
   if (id === 'convert') cvRender();
   if (id === 'start') renderStartTiles();
-  existsUI();
   if (!keepScroll) window.scrollTo(0, 0);
   if (tab) openSheet(tab);
 }
@@ -105,18 +104,6 @@ async function doSavedReset() {
   catch (e) { toast(e.message, 'bad'); }
 }
 
-// ---------- „Wenn Datei existiert“: erklärender Satz unter der Auswahl ----------
-export const EXISTS_HINT = {
-  rename: 'Vorhandene Datei bleibt, die neue bekommt eine Nummer, z. B. „Film (2).mkv“.',
-  skip: 'Vorhandene Datei wird nicht angefasst, dieser Auftrag wird übersprungen.',
-  overwrite: 'Achtung: Eine schon vorhandene Zieldatei wird ersetzt. Das lässt sich nicht rückgängig machen. Das Original bleibt davon unberührt; dafür gibt es oben „Original“.',
-};
-function existsUI() {
-  const v = $('#exists').value, el = $('#existsHint');
-  el.textContent = EXISTS_HINT[v] || '';
-  el.classList.toggle('warn', v === 'overwrite');
-}
-
 // ---------- alles zurücksetzen (nur die gerade gewählte Art) ----------
 const DEST_FIELDS = ['outMode', 'outDir', 'outStruct', 'exists'];
 // Anfangswerte = die im HTML eingestellten; die Grundeinstellung ist „Remux“ (nichts wird umgewandelt)
@@ -151,7 +138,6 @@ export function openReset() {
 export function wireFlow() {
   $('#savedResetNo').onclick = () => $('#savedResetDlg').close();
   $('#savedResetYes').onclick = doSavedReset;
-  $('#exists').addEventListener('input', existsUI);
   $('#resetAll').onclick = openReset; $('#wizDiscard').onclick = openReset;
   $('#resetNo').onclick = () => $('#resetDlg').close();
   $('#resetYes').onclick = () => { $('#resetDlg').close(); resetWorld(); };

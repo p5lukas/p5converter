@@ -373,6 +373,7 @@ async function start() {
   const kind = S.world, files = S.files[kind];
   if (!files.length) { toast('Bitte zuerst Dateien hinzufügen.', 'bad'); return; }
   if (kind === 'video') await trkProbeAll(files); // höchstens 6 Dateien gleichzeitig lesen (nicht alle auf einmal)
+  destWay();
   const req = {
     kind,
     items: await Promise.all(files.map(async f => ({path: f.path, rel: f.rel, overrides: kind === 'video' ? await trackOverridesFor(f) : {}}))),
@@ -380,6 +381,7 @@ async function start() {
       dir: $('#outMode').value === 'custom' ? $('#outDir').value.trim() : '', structure: $('#outStruct').value,
       suffix: $('#suffix').value, pattern: $('#pattern').value.trim(), replace: cleanRules(nameRules()), exists: $('#exists').value,
       ...vfCollect(),
+      ...(destWay() === 'replace' ? {suffix: ''} : {}),
     },
   };
   if ($('#outMode').value === 'custom' && !req.output.dir) { toast('Bitte einen Zielordner angeben.', 'bad'); return; }
@@ -879,6 +881,14 @@ function wire() {
   $('#concA').onchange = () => api('/api/concurrency', {kind: 'audio', n: +$('#concA').value});
   wireVerify(); wireCrf(); wireConvert(); wireLossless(); wireEnhance();
   $('#hwRedetect').onclick = async () => { await api('/api/hw/detect', {}); S.info.hw.done = false; S.info.hw.backends = []; renderHwCard(); setTimeout(loadInfo, 800); };
+}
+// Name & Ziel: der gewählte Weg. „folder“ (eigener Ordner) lässt das Original immer stehen, „replace“ = neben der Quelle + Original ersetzen, sonst „beside“.
+// Ältere Stände (Voreinstellungen, gespeicherte Werte) werden hier geradegezogen: eigener Ordner + Löschen → nur Ordner; „Zieldatei überschreiben“ gibt es nicht mehr (→ nummerieren, mit Hinweis).
+export function destWay() {
+  const del = $('#deleteSource'), ex = $('#exists');
+  if ($('#outMode').value === 'custom') { if (del.checked) { del.checked = false; S.destNote = 'In dieser Voreinstellung war „Original löschen“ zusammen mit „eigener Ordner“ gewählt. Das gibt es nicht mehr: Das Original bleibt jetzt immer erhalten. Wähle „Original ersetzen“, wenn es weg soll.'; } }
+  if (ex.value === 'overwrite') { ex.value = 'rename'; S.destNote = 'Frühere Einstellung „Zieldatei überschreiben“ gibt es nicht mehr: Ist der Name schon vergeben, bekommt die neue Datei jetzt eine Nummer („(2)“).'; }
+  return $('#outMode').value === 'custom' ? 'folder' : del.checked ? 'replace' : 'beside';
 }
 export function outModeUI() {
   const c = $('#outMode').value === 'custom';

@@ -31,10 +31,11 @@ const OUTDIR = process.env.OUTDIR || '/tmp/out';
     const row = lbl => p.locator('.cvgrid .cvr', {has: p.locator('.cvk', {hasText: new RegExp('^' + lbl + '\\s*i?$', 'i')})});
     await L.toCheck(p); await p.waitForTimeout(1500);
     const nc = await L.openCard(p, 'name');
-    await L.moreOptions(nc); await nc.locator('.pill:has-text("überschreiben")').click(); await p.waitForTimeout(200);
-    eq(name, 'Überschreiben-Hinweis in Warnfarbe', await p.evaluate(() => !!document.querySelector('[data-card=name] .tgrp .small.warn')), true);
+    eq(name, 'kein „Überschreiben“ mehr, dafür „Schon umgewandelte überspringen“', (await nc.locator('.pill:has-text("überschreiben")').count()) + '/' + (await nc.locator('.cvskip').count()), '0/1');
+    await nc.locator('.pill:has-text("Original ersetzen")').click(); await p.waitForTimeout(200);
+    eq(name, 'Ersetzen-Hinweis in Warnfarbe', await p.evaluate(() => !!document.querySelector('[data-card=name] .tgrp .small.warn')), true);
     await p.screenshot({ path: `${L.SHOTS}/t-${name}-1-dest.png`, fullPage: true });
-    await nc.locator('.pill:has-text("Beide behalten")').click(); await p.waitForTimeout(200);
+    await nc.locator('.pill:has-text("Neben dem Original")').click(); await p.waitForTimeout(200);
     // Namensliste: nur wenn umbenannt wird, dann alle Dateien einzeilig („alt → neu“)
     await p.waitForSelector('.cvnamelist .cvnl', {timeout: 8000});
     eq(name, 'ohne Umbenennen steht die Dateiliste trotzdem unter den Feldern (2 Zeilen, „behalten ihren Namen“)', (await p.locator('.cvnamelist .cvnl').count()) + '/' + /behalten ihren Namen/.test(await p.textContent('.cvnamelist')), '2/true');
@@ -80,9 +81,9 @@ const OUTDIR = process.env.OUTDIR || '/tmp/out';
     // nur Desktop: wirklich konvertieren und das Ergebnis prüfen
     if (name === 'desktop') {
       const nc2 = await L.openCard(p, 'name');
-      await nc2.locator('.pill:has-text("Eigener Ordner")').click(); await p.waitForTimeout(300);
+      await nc2.locator('.pill:has-text("anderen Ordner")').click(); await p.waitForTimeout(300);
       await nc2.locator('input[aria-label="Zielordner"]').fill(OUTDIR + '/tracks'); await nc2.locator('input[aria-label="Zielordner"]').press('Enter'); await p.waitForTimeout(300);
-      await L.moreOptions(nc2); await nc2.locator('.pill:has-text("überschreiben")').click(); await p.waitForTimeout(300);
+      fs.rmSync(OUTDIR + '/tracks', {recursive: true, force: true});
       await p.click('#start'); await p.waitForTimeout(6000);
       const f = OUTDIR + '/tracks/multi.mkv';
       if (!fs.existsSync(f)) errs.push('Ergebnisdatei fehlt');
