@@ -1,9 +1,9 @@
-import { $, BACKEND_FULL, S, api, encoderName, fmtSize, hwResult, infoBtn, openBrowser, pathLabel, pickFrom, renderFileList, resolveBackend, rootNameOf, toast, workingBackends } from './app.js';
+import { $, BACKEND_FULL, S, api, destWay, encoderName, fmtSize, hwResult, infoBtn, openBrowser, pathLabel, pickFrom, renderFileList, resolveBackend, rootNameOf, toast, workingBackends } from './app.js';
 import { CV, cvNameList, cvPopFill, cvPopPlace, cvRow, cvTrackRow } from './convert-tracks.js';
 import { openClip } from './clip.js';
 import { qCurrent, qSetStage } from './crf.js';
 import { enhAny, enhBody, enhSummary, planBarNote, planEl } from './enhance.js';
-import { EXISTS_HINT, VSTEPS, applySteps, vGo } from './flow.js';
+import { VSTEPS, applySteps, vGo } from './flow.js';
 import { icon } from './icons.js';
 import { LIB, LIBUI } from './library.js';
 import { lossAvailable, lossBody, lossSummaryText } from './lossless.js';
@@ -91,10 +91,10 @@ export function openSheet(tab) { cvOpenCard(CV_OLD_TAB[tab] || 'video'); }
 
 // Textbausteine für die Zusammenfassungen
 function cvDestText() {
-  const custom = $('#outMode').value === 'custom', dir = $('#outDir').value.trim();
+  const custom = destWay() === 'folder', dir = $('#outDir').value.trim();
   return custom ? (dir ? 'Ordner ' + pathLabel(dir).split(/[\\/]/).filter(Boolean).slice(-2).join('/') : 'eigenem Ordner (fehlt noch)') : 'neben der Quelle';
 }
-const srcFate = () => $('#deleteSource').checked ? 'Original wird ersetzt' : 'Original bleibt';
+const srcFate = () => destWay() === 'replace' ? 'Original wird ersetzt' : 'Original bleibt';
 function cvCheckText() {
   const t = $('#vfTracks').checked, d = $('#vfDecode').checked;
   const what = t && d ? 'Spuren und Decode-Test' : t ? 'Spuren' : d ? 'Decode-Test' : 'nur Grundprüfung';
@@ -164,9 +164,8 @@ function cvReview(g) {
 // Hinweise oberhalb der Tabelle
 function cvWarnings(files, g, items) {
   const w = [];
-  if ($('#outMode').value === 'custom' && !$('#outDir').value.trim()) w.push('Es ist kein Zielordner angegeben.');
-  if ($('#deleteSource').checked) w.push('Die Quelldateien werden nach bestandener Prüfung sofort und endgültig GELÖSCHT.');
-  if ($('#exists').value === 'overwrite') w.push('Vorhandene Zieldateien werden überschrieben.');
+  if (destWay() === 'folder' && !$('#outDir').value.trim()) w.push('Es ist kein Zielordner angegeben.');
+  if (destWay() === 'replace') w.push('Die Quelldateien werden nach bestandener Prüfung sofort und endgültig GELÖSCHT.');
   if (CV.bad.length) w.push(CV.bad.length + (CV.bad.length === 1 ? ' Datei ließ sich nicht lesen' : ' Dateien ließen sich nicht lesen') + ' (' + CV.bad.slice(0, 2).map(fileLabel).join(', ') + (CV.bad.length > 2 ? ' …' : '') + '). Sie werden trotzdem versucht, ohne Spurauswahl.');
   if (g) {
     const ex = g.items[0];
@@ -207,33 +206,44 @@ const cvNumber = (id, aria, min, max) => h('input', {type: 'number', class: 'cvn
 const SPEED_HINT = {slow: 'kleinste Datei, dauert länger', medium: 'guter Kompromiss', fast: 'schneller, Datei etwas größer', veryfast: 'sehr schnell, Datei größer'};
 
 // ---------- Inhalt der Karten „Name & Ziel“, „Prüfen“, „Regeln“ ----------
-// Was mit dem Original passiert: Behalten (beide Dateien) oder Ersetzen. „Ersetzen“ ist das Feld #deleteSource (verify.js und der Start bleiben unverändert):
-// bei gleichem Namen wird die Datei nach bestandener Prüfung getauscht, bei anderem Namen das Original nach bestandener Prüfung gelöscht
-function cvSourceGroup(grp) {
-  const del = $('#deleteSource').checked;
-  const set = v => { const src = $('#deleteSource'); src.checked = v; src.dispatchEvent(new Event('input', {bubbles: true})); };
-  const pill = (v, text) => h('button', {type: 'button', role: 'radio', class: 'pill' + (v === del ? ' on' : ''), 'aria-checked': v === del ? 'true' : 'false', onclick: () => set(v)}, text);
-  return grp('Original', h('div', {class: 'pills', role: 'radiogroup', 'aria-label': 'Original'}, pill(false, 'Behalten (beide Dateien)'), pill(true, 'Ersetzen (nach bestandener Prüfung)')),
-    h('span', {class: 'small ' + (del ? 'warn' : 'muted')}, del ? 'Achtung: Das Original wird nach bestandener Prüfung sofort und endgültig gelöscht (kein Papierkorb). Heißt das Ergebnis genauso, nimmt es den Platz des Originals ein.' : 'Das Original bleibt erhalten, die neue Datei steht daneben.'));
+// Name & Ziel: EINE Frage mit drei Wegen statt dreier sich überschneidender Fragen. Die gespeicherten Felder bleiben (outMode, deleteSource, exists):
+//   Neben dem Original  = outMode „same“, Original bleibt     In einem anderen Ordner = outMode „custom“, Original bleibt
+//   Original ersetzen   = outMode „same“, deleteSource (das Original wird nach bestandener Prüfung gelöscht; heißt das Ergebnis gleich, nimmt es den Platz ein)
+// „Schon da“: standardmäßig bekommt die neue Datei eine Nummer „(2)“; ein Häkchen überspringt stattdessen (Fortsetzen eines Ordners). Überschreiben gibt es hier nicht mehr.
+const WAYS = {beside: 'Neben dem Original', folder: 'In einem anderen Ordner …', replace: 'Original ersetzen'};
+const WAY_HINT = {
+  beside: 'Das Original bleibt, die neue Datei steht daneben. Gibt es den Namen schon, bekommt sie eine Nummer, z. B. „Lied (2).mp3“.',
+  folder: 'Das Original bleibt unberührt, die neue Datei kommt in den Ordner unten.',
+  replace: 'Achtung: Das Original wird nach bestandener Prüfung sofort und endgültig gelöscht (kein Papierkorb). Heißt das Ergebnis genauso (gleiche Endung), nimmt es den Platz des Originals ein, sonst steht es daneben.',
+};
+export function destSetWay(w) {
+  S.destNote = '';
+  const src = $('#deleteSource');
+  src.checked = w === 'replace';
+  src.dispatchEvent(new Event('input', {bubbles: true}));
+  cvSet('outMode', w === 'folder' ? 'custom' : 'same');
 }
-// „Weitere Optionen“ (eingeklappt): Was geschieht, wenn die Zieldatei schon da ist (selten nötig). Klappt von selbst auf, wenn etwas anderes als „Beide behalten“ gewählt ist
-const EXISTS_NAME = {rename: 'Beide behalten', skip: 'Überspringen', overwrite: 'Zieldatei überschreiben'};
-function cvMoreOptions(grp) {
-  const ex = $('#exists').value;
-  return h('details', {class: 'tgrp cvmore', open: CV.moreOpen || ex !== 'rename', ontoggle: ev => { CV.moreOpen = ev.target.open; }},
-    h('summary', {}, 'Weitere Optionen', h('span', {class: 'muted small'}, ' · Wenn die Zieldatei schon da ist: ' + (EXISTS_NAME[ex] || ''))),
-    grp('Wenn die Datei schon da ist', cvPills('exists', EXISTS_NAME, 'Wenn Datei existiert'),
-      h('span', {class: 'small ' + (ex === 'overwrite' ? 'warn' : 'muted')}, EXISTS_HINT[ex] || '')));
+function cvWayGroup(grp, way) {
+  return grp('Was soll mit dem Ergebnis geschehen?', h('div', {class: 'pills', role: 'radiogroup', 'aria-label': 'Speichern'}, Object.entries(WAYS).map(([v, t]) =>
+    h('button', {type: 'button', role: 'radio', 'data-way': v, class: 'pill' + (v === way ? ' on' : ''), 'aria-checked': v === way ? 'true' : 'false', onclick: () => destSetWay(v)}, t))),
+    h('span', {class: 'small ' + (way === 'replace' ? 'warn' : 'muted')}, WAY_HINT[way]), infoBtn('destWay'));
+}
+function cvSkipGroup(grp) {
+  const skip = $('#exists').value === 'skip';
+  return h('label', {class: 'check cvskip'}, h('input', {type: 'checkbox', checked: skip, onchange: ev => cvSet('exists', ev.target.checked ? 'skip' : 'rename')}),
+    h('span', {}, 'Schon umgewandelte überspringen', h('small', {class: 'muted'}, ' – ist die Zieldatei schon da, wird diese Datei nicht noch einmal umgewandelt (praktisch, wenn du einen Ordner ein zweites Mal startest)')));
 }
 function cvDestBody(files) {
-  const custom = $('#outMode').value === 'custom', grp = (label, ...kids) => h('div', {class: 'tgrp'}, h('span', {class: 'lt'}, label), ...kids);
+  const way = destWay(), grp = (label, ...kids) => h('div', {class: 'tgrp'}, h('span', {class: 'lt'}, label), ...kids);
+  const sfx = document.querySelector('#nameStore .cvsuffix');
+  if (sfx) sfx.classList.toggle('hidden', way === 'replace'); // beim Ersetzen gibt es keinen Namenszusatz
   return [
-    grp('Speichern', cvPills('outMode', {same: 'Neben der Quelle', custom: 'Eigener Ordner …'}, 'Speicherort')),
-    custom ? h('div', {class: 'tgrp'}, h('div', {class: 'row'}, h('input', {value: $('#outDir').value, placeholder: '/output', 'aria-label': 'Zielordner', onchange: ev => cvSet('outDir', ev.target.value.trim())}),
+    S.destNote ? h('div', {class: 'banner warn'}, icon('warn'), ' ' + S.destNote) : null,
+    cvWayGroup(grp, way),
+    way === 'folder' ? h('div', {class: 'tgrp'}, h('div', {class: 'row'}, h('input', {value: $('#outDir').value, placeholder: '/output', 'aria-label': 'Zielordner', onchange: ev => cvSet('outDir', ev.target.value.trim())}),
       h('button', {type: 'button', class: 'small', onclick: async () => { const x = await openBrowser('dir', $('#outDir').value); if (x) cvSet('outDir', x.dir); }}, '…'))) : null,
-    custom ? grp('Struktur', cvPills('outStruct', {keep: 'Ordnerstruktur beibehalten', flat: 'Alles in einen Ordner'}, 'Struktur')) : null,
-    cvSourceGroup(grp),
-    cvMoreOptions(grp),
+    way === 'folder' ? grp('Struktur', cvPills('outStruct', {keep: 'Ordnerstruktur beibehalten', flat: 'Alles in einen Ordner'}, 'Struktur')) : null,
+    cvSkipGroup(grp),
     h('div', {class: 'tgrp cvnamebox', 'data-nameslot': '1'}), // #nameStore (Dateiname, Muster, Ersetzungen) wird hier eingehängt
     cvNameList(files)];
 }
@@ -319,14 +329,14 @@ function cvVideoTable(items) {
   const attention = type => ex.plan.tracks.some(r => r.type === type && (r.own || r.guess || !r.kept || r.why.length || (r.kept && TP.noLang(r.lang)))) || (type === 'audio' ? $('#vAudioMode').value !== 'copy' : $('#vSubMode').value !== 'copy');
   const vsum = copy ? 'Video wird nicht neu kodiert' : (vsrc ? (CV_SRC_CODEC[vsrc.codec] || (vsrc.codec || '?').toUpperCase()) : '?') + ' → ' + CV_CODEC[$('#vCodec').value] + ' · ' + Q.stageName($('#vQuality').value) + ' · ' + SPEED_NAME[$('#vPreset').value] + ' · ' + (BACKEND_FULL[resolveBackend().id] || '');
   const plainName = !$('#pattern').value.trim() && !cleanRules(nameRules()).length && !$('#suffix').value;
-  const nameSum = 'Name ' + (plainName ? 'bleibt' : 'wird angepasst') + ' · ' + cvDestText() + ({rename: '', skip: ' · Datei da: überspringen', overwrite: ' · Datei da: überschreiben'}[$('#exists').value] || '') + ' · ' + srcFate();
+  const nameSum = 'Name ' + (plainName ? 'bleibt' : 'wird angepasst') + ' · ' + cvDestText() + ($('#exists').value === 'skip' ? ' · Schon vorhandene überspringen' : '') + ' · ' + srcFate();
   return [strip, gline, cvWarnings(null, g, items), cvColHead(),
     cvCard('video', 'video', 'Video', 'cardVideo', vsum, vRows, {id: 'video', open: true}),
     copy ? null : cvCard('image', 'sparkle', 'Bild verbessern', 'cardImage', enhSummary(), null, {id: 'image', open: enhAny(), body: cvIsOpen('image', enhAny()) ? enhBody(items) : null}),
     cvCard('audio', 'wave', 'Ton', 'cardAudio', sumOf('audio', 'Tonspur', 'Tonspuren') + (nSug ? ' · ' + nSug + (nSug === 1 ? ' Vorschlag' : ' Vorschläge') : ''), aRows, {id: 'audio', open: attention('audio') || nSug > 0}),
     cvCard('subs', 'subs', 'Untertitel', 'cardSubs', sumOf('subtitle', 'Untertitel', 'Untertitel'), sRows, {id: 'subs', open: attention('subtitle')}),
     cvCard('rules', 'shield', 'Regeln', 'trkGlobal', cvRulesSummary(items), null, {id: 'rules', open: false, body: cvRulesBody(items)}),
-    cvCard('name', 'file', 'Name & Ziel', 'cardName', nameSum, null, {id: 'name', open: ($('#outMode').value === 'custom' && !$('#outDir').value.trim()) || $('#exists').value === 'overwrite' || $('#deleteSource').checked, body: cvDestBody(S.files.video)}),
+    cvCard('name', 'file', 'Name & Ziel', 'cardName', nameSum, null, {id: 'name', open: (destWay() === 'folder' && !$('#outDir').value.trim()) || destWay() === 'replace' || !!S.destNote, body: cvDestBody(S.files.video)}),
     cvCard('check', 'shield', 'Prüfen', 'tileCheck', cvCheckText().replace(/^./, c => c.toUpperCase()), null, {id: 'check', open: false, body: cvCheckBody()})];
 }
 export const SPEED_NAME = {slow: 'Langsam', medium: 'Mittel', fast: 'Schnell', veryfast: 'Sehr schnell'};
@@ -360,7 +370,7 @@ function cvAudioTable(items) {
   const nameSum = 'Name ' + (plainName ? 'bleibt' : 'wird angepasst') + ' · ' + cvDestText() + ' · ' + srcFate();
   return [cvWarnings(null, null, items), cvColHead(), cvCard('audio', 'audio', 'Audio-Datei', 'cardAudioFile', items.length === 1 ? 'Vorher → Nachher' : items.length + ' Dateien', rows),
     lossAvailable(items) ? cvCard('loss', 'shield', 'Verlustfrei prüfen', 'cardLoss', lossSummaryText(items), null, {id: 'loss', open: false, body: lossBody(items)}) : null,
-    cvCard('name', 'file', 'Name & Ziel', 'cardName', nameSum, null, {id: 'name', open: ($('#outMode').value === 'custom' && !$('#outDir').value.trim()) || $('#deleteSource').checked, body: cvDestBody(S.files.audio)}),
+    cvCard('name', 'file', 'Name & Ziel', 'cardName', nameSum, null, {id: 'name', open: (destWay() === 'folder' && !$('#outDir').value.trim()) || destWay() === 'replace' || !!S.destNote, body: cvDestBody(S.files.audio)}),
     cvCard('check', 'shield', 'Prüfen', 'tileCheck', cvCheckText().replace(/^./, c => c.toUpperCase()), null, {id: 'check', open: false, body: cvCheckBody()})];
 }
 
@@ -383,7 +393,7 @@ function cvBar(files, items) {
   const un = cvUnreviewed();
   const cpuNote = S.world === 'video' && items && items.length && $('#vCodec').value !== 'copy' ? planBarNote(items[0].f.path) : null;
   fill($('#startInfo'), parts.filter(Boolean).join(' · '), cpuNote, un ? h('span', {class: 'warn'}, ' · ' + (un === 1 ? '1 Gruppe' : un + ' Gruppen') + ' noch nicht kontrolliert') : null);
-  const custom = $('#outMode').value === 'custom' && !$('#outDir').value.trim();
+  const custom = destWay() === 'folder' && !$('#outDir').value.trim();
   $('#start').disabled = !n || custom;
   $('#start').title = !n ? 'Zuerst Dateien hinzufügen' : custom ? 'Zielordner angeben' : '';
 }

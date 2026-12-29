@@ -83,7 +83,7 @@ const OUTDIR = process.env.OUTDIR || '/tmp/out';
     // Karte „Name & Ziel“ aufklappen: Zielordner wählen, Name bleibt; Karte „Prüfen“
     await p.click('[data-card=name] .cvchead'); await p.waitForTimeout(400);
     eq(name, 'Name & Ziel: Karte offen', await p.evaluate(() => !document.querySelector('[data-card=name]').classList.contains('closed')), true);
-    await p.click('[data-card=name] .pill:has-text("Eigener Ordner")'); await p.waitForTimeout(300);
+    await p.click('[data-card=name] .pill:has-text("anderen Ordner")'); await p.waitForTimeout(300);
     await p.fill('[data-card=name] input[aria-label="Zielordner"]', OUTDIR + '/' + name); await p.press('[data-card=name] input[aria-label="Zielordner"]', 'Enter'); await p.waitForTimeout(400);
     eq(name, 'Ziel im Feld', (await p.inputValue('#outDir')).endsWith('/' + name), true);
     eq(name, 'Namensfeld (Muster) im Karteninhalt eingehängt', await p.locator('[data-card=name] #pattern').count(), 1);

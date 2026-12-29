@@ -3,6 +3,11 @@
 const exPair = (n, a, b, alt) => `<div class="exrow"><figure><img src="img/ex-${n}-vorher.jpg" alt="${alt[0]}" loading="lazy"><figcaption>${a}</figcaption></figure><figure><img src="img/ex-${n}-nachher.jpg" alt="${alt[1]}" loading="lazy"><figcaption>${b}</figcaption></figure></div>`;
 const exNote = '<p class="muted small">Nachgestelltes Beispielbild (selbst gemalt und mit denselben Filtern gerechnet), kein Foto. Wie es bei deiner Datei aussieht, zeigt die Vorschau.</p>';
 export const INFO = {
+  destWay: {t: 'Speichern: neben dem Original, anderer Ordner oder ersetzen', b: `<p>Eine Frage, drei Wege:</p>
+    <ul><li><b>Neben dem Original:</b> Die neue Datei steht im selben Ordner, das Original bleibt. Gibt es den Namen schon, bekommt die neue Datei eine Nummer, z. B. „Lied (2).mp3“, nichts wird überschrieben.</li>
+    <li><b>In einem anderen Ordner:</b> Die neue Datei kommt in den Ordner, den du wählst (mit oder ohne Unterordner). Das Original bleibt unberührt, löschen ist hier nicht nötig.</li>
+    <li><b>Original ersetzen:</b> Die neue Datei nimmt den Platz des Originals ein. Heißen beide gleich, wird getauscht, sonst wird das Original gelöscht. Beides erst, <b>nachdem</b> die neue Datei fertig ist <b>und die Prüfung bestanden hat</b>. Das ist endgültig (kein Papierkorb). Fällt die Prüfung durch, bleibt das Original liegen.</li></ul>
+    <p class="muted small">„Schon umgewandelte überspringen“: Ist die Zieldatei schon da, wird diese Datei nicht noch einmal umgewandelt. Nützlich, wenn du einen Ordner ein zweites Mal startest. Vorhandene Dateien überschreibt das Programm nicht mehr.</p>`},
   outMode: {t: 'Speicherort', b: `<p>Wohin die fertige Datei geschrieben wird.</p>
     <ul><li><b>Neben der Quelldatei:</b> Die neue Datei liegt im selben Ordner wie das Original. Praktisch für ein paar Dateien.</li>
     <li><b>Eigener Ordner:</b> Alles landet in einem Ordner deiner Wahl, z. B. <code>/output</code>. Besser bei großen Sammlungen – dein Original-Ordner bleibt sauber.</li></ul>
