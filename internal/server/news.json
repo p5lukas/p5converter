@@ -1,5 +1,11 @@
 [
   {
+    "id": "v060-ueberblick",
+    "version": "0.6.0",
+    "title": "Version 0.6.0: Bild verbessern, Quick Sync zuerst, alles transparent",
+    "text": "Diese Version fasst 0.5.1 bis 0.5.14 zusammen: Bild verbessern (Ränder, Zeilensprung, Rauschen, Verläufe, HDR) mit Vorschau, Quick Sync als Hauptweg mit Filtern in der Grafikeinheit und Qualitätspaket, die Zeile „Ablauf“ vor dem Start und Rückfälle im Verlauf, Musik als Album, Verlustfrei prüfen mit Spektrogrammen, Ordner prüfen neu gestaltet und eine einfachere Karte „Name & Ziel“."
+  },
+  {
     "id": "v0514-name-ziel",
     "version": "0.5.14",
     "title": "Version 0.5.14: Name & Ziel ist einfacher",
