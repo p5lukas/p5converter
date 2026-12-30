@@ -1,5 +1,28 @@
 # Änderungen
 
+## 0.6.0 – 2026-12-30
+<!-- zusammenfassung -->
+
+Sprung der mittleren Stelle: Diese Version fasst alles seit 0.5.0 zusammen (0.5.1 bis 0.5.14). Die Einzelheiten stehen in den Abschnitten darunter.
+
+**Bild verbessern (neu, Video)**
+- Eine eigene Karte auf der Konvertieren-Seite: schwarze Ränder entfernen, Zeilensprung/Telecine beheben, Rauschen mindern, Verläufe glätten, HDR → SDR und ein x265-Feintuning für Realfilm oder Anime. Das Programm untersucht jede Datei und ändert nur, was nötig ist. Zu jeder Zeile gibt es eine Erklärung mit Beispielbild, eine Vorschau an deiner Datei und den Probeclip.
+
+**Quick Sync als Hauptweg**
+- Ränder, Zeilensprung und leichtes/mittleres Entrauschen laufen mit Quick Sync (`vpp_qsv`) in der Grafikeinheit; die Hardware-Erkennung bestätigt jeden Filter mit dem echten Treiber. Dazu das **Quick-Sync-Qualitätspaket** (mehr B-Bilder, Vorausschau und mehr), im Probeclip „mit/ohne“ vergleichbar.
+
+**Alles transparent**
+- Vor dem Start zeigt die Zeile **„Ablauf“**, was auf der CPU und was in der Hardware läuft, mit Grund; die Startleiste nennt CPU-Schritte. Am Auftrag und im Verlauf stehen jeder **Rückfall** (mit ffmpeg-Meldung) und der tatsächliche Ablauf.
+
+**Weitere Neuerungen seit 0.5.0**
+- **Musik als Album:** ein Auftrag mit Gesamtbalken und einem Verlaufseintrag für alle Lieder eines Starts.
+- **Verlustfrei prüfen** (Audio) mit Spektrogrammen, **Encoder-Schnelltest**, **Gewonnener Platz je Monat**, **Ordner prüfen** komplett neu gestaltet.
+- **Name & Ziel** einfacher: eine Frage mit drei Wegen (neben dem Original, anderer Ordner, Original ersetzen); „Zieldatei überschreiben“ entfällt.
+- Sicherheit, Stabilität und innere Aufräumarbeiten (0.5.1 bis 0.5.9).
+- README mit neuen Bildern (Startseite, Konvertieren, Bild verbessern, Verlauf, Handy); `tools/make-screenshots.js` erzeugt sie neu.
+
+**Nicht geprüft (nur auf deinen Geräten möglich):** Quick Sync und die `vpp_qsv`-Filter auf echter Hardware, Safari/iOS-Web-App, Windows-App, echtes Filmmaterial (Rauschen, HDR, Zeilensprung).
+
 ## 0.5.14 – 2026-12-29
 
 **Geändert: „Name & Ziel“ ist eine Frage statt drei**

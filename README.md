@@ -12,7 +12,7 @@ Gedacht für ganze Serien-Staffeln, Plex und alle, die ihre Mediathek kleiner ma
 ![Docker](https://img.shields.io/badge/Docker-ghcr.io%2Fp5lukas%2Fp5converter-00ff5a?logo=docker&logoColor=white&labelColor=0a1a0f)
 ![Unraid](https://img.shields.io/badge/Unraid-Template-00ff5a?labelColor=0a1a0f)
 ![Windows](https://img.shields.io/badge/Windows-Vorabversion-ffcc00?labelColor=0a1a0f)
-![Version](https://img.shields.io/badge/Version-0.5.14-00ff5a?labelColor=0a1a0f)
+![Version](https://img.shields.io/badge/Version-0.6.0-00ff5a?labelColor=0a1a0f)
 ![Lizenz](https://img.shields.io/badge/Lizenz-MIT-00ff5a?labelColor=0a1a0f)
 
 <img src="docs/images/start.png" alt="Startseite mit laufendem Auftrag und Video-Voreinstellungen" width="900">
@@ -33,6 +33,8 @@ Gedacht für ganze Serien-Staffeln, Plex und alle, die ihre Mediathek kleiner ma
 * **Zwei Schritte für Video:** erst die Dateien wählen, dann auf einer Seite alles prüfen und starten. Links siehst du, wie die Datei jetzt ist, rechts, was herauskommt. Jede Zeile lässt sich direkt ändern.
 * **Hardware-Encoding** mit Intel Quick Sync, NVIDIA NVENC, AMD AMF und VAAPI. Die Hardware wird mit einem echten Test-Encode erkannt, und bei jedem Auftrag siehst du, was ffmpeg tatsächlich benutzt hat. Fehlt eine passende Grafikeinheit, rechnet die CPU.
 * **Qualität in vier Stufen** (Sehr gut, Gut, Normal, Klein). Das Programm rechnet jede Stufe für den gewählten Encoder in die passende Zahl um und zeigt sie dazu an. Wer es genau will, stellt den Wert mit einem Regler selbst ein.
+* **Bild verbessern:** schwarze Ränder entfernen, Zeilensprung beheben, Rauschen mindern, Verläufe glätten, HDR → SDR und ein x265-Feintuning. Das Programm untersucht jede Datei und ändert nur, was nötig ist; zu jeder Option gibt es Erklärung, Vorschau und Probeclip. Mit Quick Sync laufen die Filter (Ränder, Zeilensprung, leichtes/mittleres Entrauschen) in der Grafikeinheit, dazu ein Quick-Sync-Qualitätspaket.
+* **Alles transparent:** Vor dem Start zeigt die Zeile „Ablauf“, welche Schritte auf der Hardware und welche auf der CPU laufen (mit Grund). Im Verlauf steht, wenn ein Rückfall nötig war und was tatsächlich lief.
 * **Probeclip:** 30 Sekunden aus der Mitte mit deinen Einstellungen umwandeln und vergleichen (Größe, Bildähnlichkeit, vergrößerter Ausschnitt), bevor der große Lauf startet.
 * **Ton und Untertitel für ganze Staffeln:** Dateien mit gleichem Aufbau bilden eine Gruppe, eine Entscheidung gilt für alle. Dazu Regeln nach Format (zum Beispiel nur DTS in E-AC-3 umwandeln), Sprach-Wünsche und die Erkennung von Forced-Untertiteln.
 * **Voreinstellungen für Video** als Kacheln auf der Startseite, angelegt mit einem Assistenten, der alle Einstellungen abfragt.
@@ -44,6 +46,8 @@ Gedacht für ganze Serien-Staffeln, Plex und alle, die ihre Mediathek kleiner ma
 * **Handy und Tablet:** läuft im Browser und als Web-App auf dem Home-Bildschirm (Hoch- und Querformat).
 
 <p align="center"><img src="docs/images/konvertieren.png" alt="Seite Konvertieren mit den Karten Video, Ton, Untertitel und Name & Ziel" width="820"><br><sub>Die Seite „Konvertieren“: Video, Ton, Untertitel, Regeln, Name & Ziel und Prüfen als aufklappbare Karten</sub></p>
+
+<p align="center"><img src="docs/images/bild-verbessern.png" alt="Karte Bild verbessern mit Rändern, Zeilensprung und Rauschen" width="820"><br><sub>Bild verbessern: nur anschalten, was bei deinem Material etwas bringt</sub></p>
 
 <table>
 <tr>
@@ -121,7 +125,7 @@ Neues landet zuerst auf `dev` und geht nach dem Test nach `main`. Der Build läu
 
 **Audio** ist eine einzige Ansicht: MP3, Ogg Vorbis, Opus, AAC/M4A, FLAC und WAV, VBR-Qualität oder feste Bitrate, Samplerate und Kanäle. Tags und Cover bleiben erhalten, Ordner lassen sich rekursiv hinzufügen. Voreinstellungen gibt es nur für Video.
 
-**Name und Ziel.** Das Ergebnis kommt neben die Quelle oder in einen eigenen Ordner, mit Ordnerstruktur ab dem Quellordner oder alles in einen Ordner. Das Namensmuster kennt Variablen wie `{title}`, `{year}`, `{res}`, `{codec}` und `{filename}` (bei Audio `{artist}`, `{album}`, `{track}`). Darunter stehen alle Dateien mit altem und neuem Namen. Existiert die Zieldatei schon, kannst du beide behalten (die neue wird nummeriert), überspringen oder überschreiben. Bei „Original“ wählst du, ob das Original bleibt (beide Dateien) oder ersetzt wird: Heißt das Ergebnis genauso, wird die Datei nach bestandener Prüfung getauscht, heißt es anders, wird das Original nach bestandener Prüfung gelöscht; fällt die Prüfung durch, bleibt das Original und das Ergebnis steht als „(konvertiert)“ daneben. „Wenn die Zieldatei schon da ist“ steht unter „Weitere Optionen“.
+**Name und Ziel.** Eine Frage mit drei Wegen: *neben dem Original* speichern (das Original bleibt; ist der Name schon vergeben, bekommt die neue Datei eine Nummer wie „Lied (2).mp3“), *in einem anderen Ordner* speichern (mit Ordnerstruktur ab dem Quellordner oder alles in einen Ordner; das Original bleibt) oder *das Original ersetzen* (heißt das Ergebnis genauso, wird die Datei nach bestandener Prüfung getauscht, sonst wird das Original nach bestandener Prüfung gelöscht; fällt die Prüfung durch, bleibt das Original). Ein Häkchen überspringt Dateien, deren Ergebnis schon da ist. Das Namensmuster kennt Variablen wie `{title}`, `{year}`, `{res}`, `{codec}` und `{filename}` (bei Audio `{artist}`, `{album}`, `{track}`). Darunter stehen alle Dateien mit altem und neuem Namen.
 
 **Ton und Untertitel.** Standard ist, nichts zu ändern. Das Programm macht Vorschläge, jeder lässt sich abwählen:
 * *Regeln nach Format*, zum Beispiel nur DTS in E-AC-3 umwandeln. Die erste passende Regel gewinnt. Allgemeine Regeln legst du einmal unter Einstellungen → Regeln an, im Ablauf lassen sie sich pro Lauf abwählen.
@@ -157,7 +161,7 @@ Die Qualitätszahl heißt bei der CPU CRF, bei NVIDIA CQ, bei Quick Sync ICQ und
 
 Die CI führt Unit- und Integrationstests mit echtem ffmpeg aus (alle Software-Encoder, Audioformate, Spuren und Untertitel, Parallelität, Abbruch, Sicherheitsprüfungen). Ein Kurzsatz der Oberflächen-Prüfungen läuft in Chromium in allen fünf Ansichten (Desktop, iPhone und iPad, hoch und quer). Danach startet sie das gebaute Docker-Image zu einem Smoke-Test mit echten Konvertierungen, bevor es veröffentlicht wird. Das Image gibt es für amd64 und arm64 (Quick Sync nur auf amd64). Unter Windows laufen ein Server-Test, ein Test der Programmoberfläche und ein Test des Installers.
 
-**Noch nicht auf echter Hardware geprüft** sind die GPU-Pfade (Quick Sync, NVENC, VAAPI, AMF) und der Probeclip mit Hardware-Encoder. Schau bei den ersten Läufen in die Details des Auftrags, und melde Probleme gern als [Issue](https://github.com/p5lukas/p5converter/issues).
+**Noch nicht auf echter Hardware geprüft** sind die GPU-Pfade (Quick Sync einschließlich der Filter und des Qualitätspakets, NVENC, VAAPI, AMF) und der Probeclip mit Hardware-Encoder. Schau bei den ersten Läufen in die Details des Auftrags, und melde Probleme gern als [Issue](https://github.com/p5lukas/p5converter/issues).
 
 ## Entwicklung
 
