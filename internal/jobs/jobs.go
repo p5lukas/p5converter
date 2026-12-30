@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"github.com/p5lukas/p5converter/internal/proc"
 	"io"
+	"math"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -20,6 +21,7 @@ import (
 	"github.com/p5lukas/p5converter/internal/ffmpeg"
 	"github.com/p5lukas/p5converter/internal/hw"
 	"github.com/p5lukas/p5converter/internal/logs"
+	"github.com/p5lukas/p5converter/internal/prefilter"
 	"github.com/p5lukas/p5converter/internal/rename"
 )
 
@@ -48,10 +50,14 @@ type Request struct {
 	Audio  build.AudioOpts `json:"audio"`
 	Video  build.VideoOpts `json:"video"`
 	Output OutputOpts      `json:"output"`
+	// Batch: gemeinsame Kennung aller Lieder eines Starts (nur Audio, nur bei mehr als einem Lied). Sie wird vom Server vergeben, was ein
+	// Aufrufer der API hier schickt, wird verworfen; die Auftragsdatei (queue.json) behält sie, damit ein Album nach dem Neustart zusammenbleibt.
+	Batch string `json:"batch,omitempty"`
 }
 
 type Job struct {
 	ID     string `json:"id"`
+	Batch  string `json:"batch,omitempty"` // siehe Request.Batch
 	Kind   string `json:"kind"`
 	Name   string `json:"name"`
 	Input  string `json:"input"`
@@ -80,6 +86,12 @@ type Job struct {
 	Warnings []string `json:"warnings,omitempty"`
 	MapLines []string `json:"mapLines,omitempty"`
 	Log      []string `json:"log,omitempty"`
+	// Enhance: what the picture options decided for this file (black bars cut, interlacing removed …), shown on the job.
+	Enhance []string `json:"enhance,omitempty"`
+	// Where: for each step where it ran (CPU or hardware) and why; Fallbacks: every time a way did not work and the next one was
+	// taken (shown at the job and kept in the history).
+	Where     []build.Place `json:"where,omitempty"`
+	Fallbacks []string      `json:"fallbacks,omitempty"`
 	// Phase: "check" while the result is being verified (the conversion itself is finished).
 	Phase string `json:"phase,omitempty"`
 	// Checks: what the control after the conversion found; CheckFailed = at least one failed (the source is then kept).
@@ -104,11 +116,12 @@ type Manager struct {
 	mu          sync.Mutex
 	jobs        []*Job
 	seq         int
+	batchSeq    int
 	concurrency map[string]int // per world: audio and video have their own queue
 	running     map[string]int
 	reserved    map[string]string // output path -> job id (queued/running jobs)
-	// OnDone is called after every successful conversion (kind, bytes in, bytes out).
-	OnDone func(kind string, in, out int64)
+	// OnDone is called after every successful conversion (kind, bytes in, bytes out, running time in seconds).
+	OnDone func(kind string, in, out int64, seconds int)
 	// OnFinish is called once for every job that reached an end state (done, error, canceled, skipped) – used for the history.
 	OnFinish    func(Job)
 	partialFile string
@@ -116,6 +129,7 @@ type Manager struct {
 	finished    int // jobs that reached an end state since start (also those already pruned)
 	// queue management (queue.go): whole queue paused, file with the pending jobs, jobs of a previous run waiting for the user's decision
 	paused     bool
+	stopping   bool // StopForRestart: no new job starts, running ones go back into the queue file
 	queueFile  string
 	restorable []Request
 }
@@ -173,10 +187,14 @@ func (m *Manager) Concurrency(kind string) int {
 
 func (m *Manager) Submit(req *Request) []string {
 	m.mu.Lock()
+	if req.Batch == "" && req.Kind == "audio" && len(req.Items) > 1 { // ein Album: alle Lieder gehören zu einem Auftrag
+		m.batchSeq++
+		req.Batch = "b" + strconv.FormatInt(time.Now().UnixMilli(), 36) + strconv.Itoa(m.batchSeq)
+	}
 	var ids []string
 	for _, it := range req.Items {
 		m.seq++
-		j := &Job{ID: "j" + strconv.Itoa(m.seq), Kind: req.Kind, Name: filepath.Base(it.Path), Input: it.Path,
+		j := &Job{ID: "j" + strconv.Itoa(m.seq), Batch: req.Batch, Kind: req.Kind, Name: filepath.Base(it.Path), Input: it.Path,
 			Status: "queued", Created: time.Now(), item: it, req: req, Speed: ""}
 		if st, err := os.Stat(it.Path); err == nil {
 			j.SizeIn = st.Size()
@@ -231,6 +249,7 @@ func (m *Manager) Snapshot() []Job {
 			c.Log, c.MapLines, c.Cmd = nil, nil, ""
 			c.Warnings = append([]string(nil), j.Warnings...)
 			c.Checks = append([]Check(nil), j.Checks...)
+			c.Where, c.Fallbacks = append([]build.Place(nil), j.Where...), append([]string(nil), j.Fallbacks...)
 			out[i] = c
 			continue
 		}
@@ -239,6 +258,7 @@ func (m *Manager) Snapshot() []Job {
 		c.MapLines = append([]string(nil), j.MapLines...)
 		c.Warnings = append([]string(nil), j.Warnings...)
 		c.Checks = append([]Check(nil), j.Checks...)
+		c.Where, c.Fallbacks = append([]build.Place(nil), j.Where...), append([]string(nil), j.Fallbacks...)
 		if len(c.Log) > 25 && c.Status == "running" {
 			c.Log = c.Log[len(c.Log)-25:]
 		}
@@ -298,8 +318,8 @@ func (m *Manager) ClearFinished(kind string) {
 func (m *Manager) schedule() {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	if m.paused {
-		return // queue paused: running jobs finish, nothing new starts
+	if m.paused || m.stopping {
+		return // queue paused (or the program is ending): running jobs finish, nothing new starts
 	}
 	// each world has its own queue and its own number of parallel jobs
 	for _, kind := range []string{"audio", "video"} {
@@ -340,6 +360,26 @@ func (m *Manager) wasCancelled(j *Job) bool {
 	return j.cancelled
 }
 
+// takeRestart reports whether the job was stopped by StopForRestart: then it gets no end state and no
+// history entry, because its request already waits in the queue file for the next start.
+func (m *Manager) takeRestart(j *Job) bool {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if !m.stopping {
+		return false
+	}
+	j.Status = "stopped"
+	j.Error = ""
+	return true
+}
+
+// Running reports how many jobs are still executing (their goroutine has not returned yet).
+func (m *Manager) Running() int {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return m.running["audio"] + m.running["video"]
+}
+
 var jlog = logs.Get("jobs")
 
 // gpuNames: backends whose decoding can be done on the GPU with the full / download / CPU fallback chain.
@@ -369,6 +409,7 @@ func (m *Manager) finish(j *Job) {
 	c.Log = append([]string(nil), j.Log...)
 	c.Warnings = append([]string(nil), j.Warnings...)
 	c.Checks = append([]Check(nil), j.Checks...)
+	c.Where, c.Fallbacks = append([]build.Place(nil), j.Where...), append([]string(nil), j.Fallbacks...)
 	m.mu.Unlock()
 	m.OnFinish(c)
 }
@@ -409,11 +450,25 @@ func outputPath(j *Job, info *ffmpeg.Info) string {
 		base = parts[len(parts)-1]
 	}
 	out := filepath.Join(dir, base+"."+ext)
-	if filepath.Clean(out) == filepath.Clean(in) {
-		out = filepath.Join(dir, base+" (konvertiert)."+ext)
+	if filepath.Clean(out) == filepath.Clean(in) && !o.replacesSource() {
+		out = konvertiertName(out)
 	}
 	return out
 }
+
+// konvertiertName hängt „ (konvertiert)“ an den Dateinamen (vor der Endung) an.
+func konvertiertName(out string) string {
+	ext := filepath.Ext(out)
+	return strings.TrimSuffix(out, ext) + " (konvertiert)" + ext
+}
+
+// replacesSource: Der Nutzer will das Original durch das Ergebnis ersetzen („Original: Ersetzen“, DeleteSource).
+// Heißen Quelle und Ziel gleich, wird dann erst nach bestandener Prüfung getauscht (siehe replaceAndReport), sonst bleibt „(konvertiert)“.
+// „Exists“ (Zieldatei überschreiben) betrifft nur eine schon vorhandene Zieldatei, nie das Original.
+func (o OutputOpts) replacesSource() bool { return o.DeleteSource }
+
+// inPlace: Ziel und Quelle sind dieselbe Datei.
+func inPlace(j *Job, out string) bool { return filepath.Clean(out) == filepath.Clean(j.item.Path) }
 
 // claimOutput picks the final output path for j and reserves it, so two parallel jobs never
 // write the same file. ok=false means the job should be skipped.
@@ -422,6 +477,13 @@ func (m *Manager) claimOutput(j *Job, out string) (string, bool) {
 	defer m.mu.Unlock()
 	_, err := os.Stat(out)
 	_, taken := m.reserved[out]
+	if inPlace(j, out) { // die Quelle selbst wird ersetzt: nur nicht, wenn ein anderer Auftrag sie gerade bearbeitet
+		if taken {
+			return out, false
+		}
+		m.reserved[out] = j.ID
+		return out, true
+	}
 	if err == nil || taken {
 		switch j.req.Output.Exists {
 		case "skip":
@@ -456,36 +518,26 @@ func (m *Manager) release(out string) {
 
 var mapRe = regexp.MustCompile(`^Stream #\d+:\d+ -> #\d+:\d+ \(`)
 
+// attempt is one way to run the job: with or without hardware decoding (and, for QSV/VAAPI, with the
+// frames staying on the GPU or being copied back to normal memory).
+type attempt struct {
+	hwdec bool
+	mode  string
+	label string
+}
+
+// run executes one job: probe, build the ffmpeg arguments, run ffmpeg, check the result and report it.
 func (m *Manager) run(j *Job) {
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 	m.update(j, func() { j.cancel = cancel })
 
-	info, err := m.tools.Probe(ctx, j.item.Path)
-	if err != nil {
-		m.fail(j, err)
-		return
-	}
-	out, ok := m.claimOutput(j, outputPath(j, info))
+	info, out, newDirs, ok := m.prepare(ctx, j)
 	if !ok {
-		m.update(j, func() {
-			j.Status = "skipped"
-			j.Output = out
-			j.Ended = time.Now()
-			j.Error = "Zieldatei existiert bereits"
-		})
-		jlog.Warnf("Auftrag %s übersprungen: Zieldatei existiert bereits (%s)", j.ID, out)
-		m.finish(j)
 		return
 	}
 	defer m.release(out)
-	m.update(j, func() { j.Output = out })
-	jlog.Infof("Auftrag %s gestartet: %s → %s", j.ID, j.item.Path, out)
-	newDirs := missingDirs(filepath.Dir(out))
-	if err := os.MkdirAll(filepath.Dir(out), 0o755); err != nil {
-		m.fail(j, err)
-		return
-	}
+
 	tmp := out + ".part"
 	m.trackPartial(tmp, true)
 	defer m.trackPartial(tmp, false)
@@ -495,50 +547,87 @@ func (m *Manager) run(j *Job) {
 		m.removeEmptyDirs(newDirs, out)
 	}
 
-	type attempt struct {
-		hwdec bool
-		mode  string
-		label string
-	}
-	buildArgs := func(a attempt) ([]string, error) {
-		if j.Kind == "audio" {
-			return build.BuildAudio(info, j.req.Audio, j.item.Path, tmp)
-		}
-		v := j.req.Video
-		v.HWDecode = v.HWDecode && a.hwdec
-		v.HWDecodeMode = a.mode
-		plan, err := build.BuildVideo(info, v, j.item.Overrides, j.item.Path, tmp)
-		if err != nil {
-			return nil, err
-		}
-		m.update(j, func() {
-			j.Backend, j.Encoder, j.Warnings = plan.Backend, plan.Encoder, plan.Warnings
-		})
-		return plan.Args, nil
-	}
-
-	attempts := []attempt{{hwdec: false}}
-	if j.Kind == "video" {
-		v := j.req.Video
-		if v.HWDecode && v.Backend != "cpu" && v.Codec != "copy" {
-			if name, ok := gpuNames[v.Backend]; ok {
-				// qsv, vaapi, nvenc: first everything on the GPU, then frames copied back to normal memory, last the CPU reads
-				attempts = []attempt{
-					{true, "full", name + " lesen (alles auf der Hardware)"},
-					{true, "download", name + " lesen (Bilder zurück in den Arbeitsspeicher)"},
-					{false, "", ""},
-				}
-			} else {
-				attempts = []attempt{{true, "", "Hardware-Decoding"}, {false, "", ""}}
-			}
-		}
-	}
-	var usedArgs []string
-	for i, a := range attempts {
-		args, e := buildArgs(a)
-		if e != nil {
-			m.fail(j, e)
+	usedArgs, err := m.convert(ctx, j, info, tmp)
+	if err != nil {
+		cleanup()
+		if m.takeRestart(j) {
+			jlog.Infof("Auftrag %s beim Beenden gestoppt, wird beim nächsten Start fortgesetzt (%s)", j.ID, filepath.Base(j.item.Path))
 			return
+		}
+		if m.wasCancelled(j) {
+			m.update(j, func() { j.Status = "canceled"; j.Ended = time.Now(); j.Error = "" })
+			jlog.Infof("Auftrag %s abgebrochen, unfertige Datei gelöscht (%s)", j.ID, filepath.Base(j.item.Path))
+			m.finish(j)
+			return
+		}
+		m.fail(j, err)
+		return
+	}
+	if inPlace(j, out) {
+		m.replaceAndReport(ctx, j, info, tmp, out, usedArgs, cleanup)
+		return
+	}
+	if err := os.Rename(tmp, out); err != nil {
+		cleanup()
+		m.fail(j, err)
+		return
+	}
+	m.verifyAndReport(ctx, j, info, out, usedArgs)
+}
+
+// prepare probes the source and reserves the output path (probe error, existing file and a failing
+// mkdir are reported here; ok=false means the job is already finished).
+func (m *Manager) prepare(ctx context.Context, j *Job) (info *ffmpeg.Info, out string, newDirs []string, ok bool) {
+	info, err := m.tools.Probe(ctx, j.item.Path)
+	if err != nil {
+		m.fail(j, err)
+		return nil, "", nil, false
+	}
+	out, ok = m.claimOutput(j, outputPath(j, info))
+	if !ok {
+		m.update(j, func() {
+			j.Status = "skipped"
+			j.Output = out
+			j.Ended = time.Now()
+			j.Error = "Zieldatei existiert bereits"
+		})
+		jlog.Warnf("Auftrag %s übersprungen: Zieldatei existiert bereits (%s)", j.ID, out)
+		m.finish(j)
+		return nil, "", nil, false
+	}
+	m.update(j, func() { j.Output = out })
+	jlog.Infof("Auftrag %s gestartet: %s → %s", j.ID, j.item.Path, out)
+	newDirs = missingDirs(filepath.Dir(out))
+	if err := os.MkdirAll(filepath.Dir(out), 0o755); err != nil {
+		m.release(out)
+		m.fail(j, err)
+		return nil, "", nil, false
+	}
+	return info, out, newDirs, true
+}
+
+// convert tries the attempts in order until one works (hardware decoding may fail on some GPUs). Every step down is written to
+// the job (Fallbacks), so the page and the history say that the planned way did not work and what ran instead.
+func (m *Manager) convert(ctx context.Context, j *Job, info *ffmpeg.Info, tmp string) ([]string, error) {
+	attempts := m.attemptsFor(j)
+	var usedArgs []string
+	var err error
+	prev := "" // arguments of the attempt that just failed
+	var failed *attempt
+	failedErr := ""
+	for i, a := range attempts {
+		args, e := m.buildArgs(ctx, j, info, tmp, a)
+		if e != nil {
+			return nil, e
+		}
+		if i > 0 && strings.Join(args, "\x00") == prev {
+			continue // the same command again would fail the same way (e.g. "download" is what "full" already turned into)
+		}
+		prev = strings.Join(args, "\x00")
+		if failed != nil { // the way before did not work: say what runs now instead
+			f, fe, next := *failed, failedErr, a.label
+			m.update(j, func() { j.Fallbacks = append(j.Fallbacks, fallbackText(f, next, fe)) })
+			failed = nil
 		}
 		m.update(j, func() {
 			switch {
@@ -558,33 +647,95 @@ func (m *Manager) run(j *Job) {
 			// these chains only work when the GPU really decodes (scale_vaapi/scale_cuda/hwdownload need GPU frames)
 			m.update(j, func() { j.DecoderConfirmed, j.DecoderName = true, "hwaccel "+j.req.Video.Backend })
 		}
-		if err == nil || m.wasCancelled(j) || i == len(attempts)-1 {
+		if err == nil || m.wasCancelled(j) || ctx.Err() != nil || i == len(attempts)-1 {
 			break
 		}
-		// this way did not work: note it quietly and try the next one
+		// this way did not work: note it and try the next one
 		jlog.Warnf("Auftrag %s: %s nicht möglich, neuer Versuch. ffmpeg: %s", j.ID, a.label, j.Error)
+		failed, failedErr = &attempts[i], j.Error
 		m.update(j, func() {
 			j.Attempts = append(j.Attempts, a.label+" nicht möglich – "+j.Error)
 			j.Log = append(j.Log, "--- "+a.label+" fehlgeschlagen, neuer Versuch ---")
 			j.Error = ""
 		})
 	}
-	if err != nil {
-		cleanup()
-		if m.wasCancelled(j) {
-			m.update(j, func() { j.Status = "canceled"; j.Ended = time.Now(); j.Error = "" })
-			jlog.Infof("Auftrag %s abgebrochen, unfertige Datei gelöscht (%s)", j.ID, filepath.Base(j.item.Path))
-			m.finish(j)
-			return
+	return usedArgs, err
+}
+
+// fallbackText is the plain sentence for one step down: what was planned, what ffmpeg said (short), what runs now.
+func fallbackText(a attempt, next, ffErr string) string {
+	reason := ffErr
+	if i := strings.IndexAny(reason, "\n"); i >= 0 {
+		reason = reason[:i]
+	}
+	if r := []rune(reason); len(r) > 140 {
+		reason = string(r[:140]) + "…"
+	}
+	t := a.label + " ging bei dieser Datei nicht → weiter mit: " + next
+	if reason = strings.TrimSpace(reason); reason != "" {
+		t += " (ffmpeg: " + reason + ")"
+	}
+	return t
+}
+
+// attemptsFor lists the ways to run this job: plain software decoding, or the hardware chain when it was asked for.
+func (m *Manager) attemptsFor(j *Job) []attempt {
+	attempts := []attempt{{label: "Lesen auf der CPU"}}
+	if j.Kind != "video" {
+		return attempts
+	}
+	v := j.req.Video
+	if !v.HWDecode || v.Backend == "cpu" || v.Codec == "copy" {
+		return attempts
+	}
+	name, isGPU := gpuNames[v.Backend]
+	if v.Enhance.Wants() && v.Backend != "amf" && isGPU {
+		// Picture filters: with Quick Sync the confirmed filters (crop, deinterlacing, light denoising) run inside the GPU chain; the
+		// rest needs software filters, then the frames come back from the GPU (the build decides that by itself).
+		out := []attempt{
+			{true, "download", name + " lesen (Bilder zurück in den Arbeitsspeicher, Filter auf der CPU)"},
+			{false, "", "Lesen auf der CPU"},
 		}
-		m.fail(j, err)
-		return
+		if v.Backend == "qsv" && len(v.GPUFilters) > 0 {
+			out = append([]attempt{{true, "full", name + " lesen und filtern (alles auf der Hardware)"}}, out...)
+		}
+		return out
 	}
-	if err := os.Rename(tmp, out); err != nil {
-		cleanup()
-		m.fail(j, err)
-		return
+	if isGPU {
+		// qsv, vaapi, nvenc: first everything on the GPU, then frames copied back to normal memory, last the CPU reads
+		return []attempt{
+			{true, "full", name + " lesen (alles auf der Hardware)"},
+			{true, "download", name + " lesen (Bilder zurück in den Arbeitsspeicher)"},
+			{false, "", "Lesen auf der CPU"},
+		}
 	}
+	return []attempt{{true, "", "Hardware-Decoding"}, {false, "", "Lesen auf der CPU"}}
+}
+
+// buildArgs turns one attempt into the ffmpeg arguments and reports the encoder ffmpeg will use.
+func (m *Manager) buildArgs(ctx context.Context, j *Job, info *ffmpeg.Info, tmp string, a attempt) ([]string, error) {
+	if j.Kind == "audio" {
+		return build.BuildAudio(info, j.req.Audio, j.item.Path, tmp)
+	}
+	v := j.req.Video
+	v.HWDecode = v.HWDecode && a.hwdec
+	v.HWDecodeMode = a.mode
+	if notes := prefilter.Resolve(ctx, m.tools, j.item.Path, info, &v); notes != nil {
+		m.update(j, func() { j.Enhance = notes })
+	}
+	plan, err := build.BuildVideo(info, v, j.item.Overrides, j.item.Path, tmp)
+	if err != nil {
+		return nil, err
+	}
+	m.update(j, func() {
+		j.Backend, j.Encoder, j.Warnings, j.Where = plan.Backend, plan.Encoder, plan.Warnings, plan.Where
+	})
+	return plan.Args, nil
+}
+
+// verifyAndReport checks the finished file (tracks, duration, size, optional decode test), removes the
+// source only after a passed check, and reports the job to statistics and history.
+func (m *Manager) verifyAndReport(ctx context.Context, j *Job, info *ffmpeg.Info, out string, usedArgs []string) {
 	var size int64
 	if st, err := os.Stat(out); err == nil {
 		size = st.Size()
@@ -609,6 +760,69 @@ func (m *Manager) run(j *Job) {
 			}
 		}
 	}
+	m.report(j, size)
+}
+
+// replaceAndReport: Quelle und Ziel sind dieselbe Datei. Das Ergebnis liegt als .part neben der Quelle und wird zuerst geprüft; nur wenn
+// alles stimmt, ersetzt es die Quelle (Umbenennen im selben Ordner, also in einem Schritt). Fällt eine Prüfung durch, bleibt die Quelle
+// unverändert und das Ergebnis steht als „… (konvertiert)“ daneben, damit die Arbeit nicht verloren geht.
+func (m *Manager) replaceAndReport(ctx context.Context, j *Job, info *ffmpeg.Info, tmp, out string, usedArgs []string, cleanup func()) {
+	var size int64
+	if st, err := os.Stat(tmp); err == nil {
+		size = st.Size()
+	}
+	outInfo, perr := m.tools.Probe(context.Background(), tmp)
+	cs := m.verify(ctx, j, info, outInfo, perr, usedArgs, tmp, j.SizeIn, size)
+	ok := allOK(cs) && size > 0
+	m.update(j, func() {
+		j.Checks, j.CheckFailed, j.Phase = cs, !ok, ""
+		for _, c := range cs {
+			if !c.OK {
+				j.Warnings = append(j.Warnings, "Prüfung nicht bestanden: "+c.Note+" – Original unverändert, Ergebnis daneben gespeichert")
+				jlog.Warnf("Auftrag %s: Prüfung nicht bestanden: %s", j.ID, c.Note)
+			}
+		}
+	})
+	if ok {
+		err := os.Rename(tmp, out)
+		if err == nil {
+			jlog.Infof("Auftrag %s: Original durch das Ergebnis ersetzt (%s)", j.ID, filepath.Base(out))
+			m.report(j, size)
+			return
+		}
+		jlog.Warnf("Auftrag %s: Original konnte nicht ersetzt werden: %v", j.ID, err)
+		m.update(j, func() {
+			j.Warnings = append(j.Warnings, "Original konnte nicht ersetzt werden: "+err.Error()+" – Ergebnis daneben gespeichert")
+		})
+	}
+	// nicht ersetzt: Ergebnis neben der Quelle behalten
+	if size == 0 {
+		cleanup()
+		m.fail(j, fmt.Errorf("das Ergebnis ist leer"))
+		return
+	}
+	side := konvertiertName(out)
+	if _, err := os.Stat(side); err == nil { // schon eine „(konvertiert)“-Datei da: nummerieren
+		ext := filepath.Ext(side)
+		for i := 2; ; i++ {
+			c := fmt.Sprintf("%s (%d)%s", strings.TrimSuffix(side, ext), i, ext)
+			if _, e := os.Stat(c); os.IsNotExist(e) {
+				side = c
+				break
+			}
+		}
+	}
+	if err := os.Rename(tmp, side); err != nil {
+		cleanup()
+		m.fail(j, err)
+		return
+	}
+	m.update(j, func() { j.Output = side })
+	m.report(j, size)
+}
+
+// report schließt den Auftrag ab (Status, Statistik, Log) und meldet ihn an Verlauf und Warteschlange.
+func (m *Manager) report(j *Job, size int64) {
 	var sizeIn int64
 	m.update(j, func() {
 		j.Status = "done"
@@ -619,11 +833,13 @@ func (m *Manager) run(j *Job) {
 		sizeIn = j.SizeIn
 	})
 	m.mu.Lock()
-	dur, backend, encoder, decoder := j.Ended.Sub(j.Started).Round(time.Second), j.Backend, j.Encoder, j.Decoder
+	took := j.Ended.Sub(j.Started)
+	dur, backend, encoder, decoder := took.Round(time.Second), j.Backend, j.Encoder, j.Decoder
 	m.mu.Unlock()
+	secs := int(math.Ceil(took.Seconds())) // aufgerundet: auch ein Lied, das unter einer Sekunde braucht, zählt für die Monatsstatistik
 	jlog.Infof("Auftrag %s fertig in %s: %d → %d Bytes (Schreiben: %s/%s, Lesen: %s)", j.ID, dur, sizeIn, size, backend, encoder, decoder)
 	if m.OnDone != nil {
-		m.OnDone(j.Kind, sizeIn, size)
+		m.OnDone(j.Kind, sizeIn, size, secs)
 	}
 	m.finish(j)
 }

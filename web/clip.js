@@ -1,3 +1,12 @@
+import { $, BACKEND_FULL, S, api, fmtSize, fmtTime, refreshVideoUI, resolveBackend, saveSettings, toast, workingBackends } from './app.js';
+import { CV, cvRender } from './convert.js';
+import { enhFineOK, enhQsvOK, enhanceCollect } from './enhance.js';
+import { qSetStage } from './crf.js';
+import { icon } from './icons.js';
+import { Q } from './quality.js';
+import { fill, h, setField } from './settings.js';
+import { TRK, fileLabel } from './tracks.js';
+
 'use strict';
 /* Probeclip: 30 Sekunden aus der Mitte einer Datei werden mit mehreren Einstellungen umgewandelt (der Server schneidet den Ausschnitt ohne Neukodieren und misst
    Größe, Dauer und den Abstand zur Quelle). Hier: Einstellungen zum Vergleichen vorschlagen, Lauf starten, Ergebnis mit denselben Bildstellen zeigen, „Diese nehmen“ übernimmt
@@ -14,24 +23,34 @@ function clipFile() {
 function clipCandidates() {
   const codec = $('#vCodec').value, cur = resolveBackend().id, stage = $('#vQuality').value, preset = $('#vPreset').value, out = [];
   const stages = Q.STAGES.map(x => x[0]), at = stages.indexOf(stage);
-  const mk = (backend, st, why) => {
+  const enh = enhanceCollect();
+  const mk = (backend, st, why, enhance, tag) => {
     const crf = st === 'custom' ? +$('#vCrf').value : Q.value(backend, codec, st);
     if (crf == null) return null;
     const speed = {slow: 'Langsam', medium: 'Mittel', fast: 'Schnell', veryfast: 'Sehr schnell'}[preset] || preset;
-    return {id: 'v' + out.length, label: [backend === 'cpu' ? 'CPU' : (BACKEND_FULL[backend] || backend), st === 'custom' ? 'Eigener Wert ' + crf : Q.stageName(st), speed].join(' · '), why,
-      video: {codec, backend, crf, preset, bitDepth: +$('#vDepth').value, height: +$('#vHeight').value}, on: false};
+    return {id: 'v' + out.length, label: [backend === 'cpu' ? 'CPU' : (BACKEND_FULL[backend] || backend), st === 'custom' ? 'Eigener Wert ' + crf : Q.stageName(st), speed, tag].filter(Boolean).join(' · '), why,
+      video: {codec, backend, crf, preset, bitDepth: +$('#vDepth').value, height: +$('#vHeight').value, enhance: enhance || enh}, on: false};
   };
   const add = c => { if (c && out.length < 5) { c.id = 'v' + out.length; out.push(c); } };
-  add(mk(cur, stage, 'aktuell'));
-  workingBackends(codec).filter(id => id !== cur && (id !== 'cpu' || cur !== 'cpu')).forEach(id => add(mk(id, stage, 'anderer Encoder')));
-  if (at > 0) add(mk(cur, stages[at - 1], 'eine Stufe besser'));
-  if (at >= 0 && at < stages.length - 1) add(mk(cur, stages[at + 1], 'eine Stufe kleiner'));
+  const FINE = {film: 'Feintuning Realfilm', anime: 'Feintuning Anime'};
+  const tag0 = enh.fine ? FINE[enh.fine] : enh.qsvTune ? 'Qualitätspaket' : '';
+  add(mk(cur, stage, 'aktuell', null, tag0));
+  // x265-Feintuning gegenüber dem Standard vergleichen (nur H.265 auf der CPU)
+  if (enhFineOK() && cur === 'cpu') {
+    if (enh.fine) add(mk(cur, stage, 'ohne Feintuning', {...enh, fine: '', x265: {}}, 'ohne Feintuning'));
+    else ['film', 'anime'].forEach(k => add(mk(cur, stage, 'mit Feintuning', {...enh, fine: k}, FINE[k])));
+  }
+  // Quick-Sync-Qualitätspaket gegenüber dem Standard vergleichen
+  if (enhQsvOK() && cur === 'qsv') add(mk(cur, stage, enh.qsvTune ? 'ohne Qualitätspaket' : 'mit Qualitätspaket', {...enh, qsvTune: !enh.qsvTune}, enh.qsvTune ? 'ohne Qualitätspaket' : 'Qualitätspaket'));
+  workingBackends(codec).filter(id => id !== cur && (id !== 'cpu' || cur !== 'cpu')).forEach(id => add(mk(id, stage, 'anderer Encoder', {...enh, fine: '', qsvTune: false, x265: {}})));
+  if (at > 0) add(mk(cur, stages[at - 1], 'eine Stufe besser', null, tag0));
+  if (at >= 0 && at < stages.length - 1) add(mk(cur, stages[at + 1], 'eine Stufe kleiner', null, tag0));
   out.forEach((c, i) => { c.on = i < 3; });
   return out;
 }
 
 function clipClose() { clearTimeout(CLIP.timer); CLIP.timer = 0; if (CLIP.busy && CLIP.id) api('/api/clip/' + CLIP.id + '/cancel', {}).catch(() => {}); CLIP.busy = false; $('#clipDlg').close(); }
-function openClip() {
+export function openClip() {
   const f = clipFile();
   if (!f) { toast('Zuerst Dateien wählen.', 'bad'); return; }
   CLIP.file = f; CLIP.cands = clipCandidates(); CLIP.run = null; CLIP.id = null; CLIP.busy = false;
@@ -67,6 +86,9 @@ function clipTake(c) {
   if (v.backend !== resolveBackend().id) setField('vBackend', v.backend);
   const stage = (CLIP.run && CLIP.run.variants.find(x => x.id === c.id) && c.stage) || null;
   setField('vPreset', v.preset);
+  const e = v.enhance || {}, x = e.x265 || {};
+  setField('vFine', e.fine || ''); setField('vQsvTune', !!e.qsvTune); setField('vCrop', !!e.crop); setField('vDeint', e.deint === 'auto'); setField('vDenoise', e.denoise || ''); setField('vDeband', !!e.deband); setField('vTonemap', !!e.tonemap);
+  setField('vPsyRd', x.psyRd || ''); setField('vPsyRdoq', x.psyRdoq || ''); setField('vAq', x.aqStrength || ''); setField('vDeblock', x.deblock || ''); setField('vX265', x.extra || '');
   refreshVideoUI();
   const st = Q.STAGES.map(x => x[0]).find(id => Q.value(v.backend, v.codec, id) === v.crf);
   if (st) qSetStage(st); else { setField('vQuality', 'custom'); setField('vCrf', v.crf); $('#vCrf').dispatchEvent(new Event('input', {bubbles: true})); }
@@ -91,6 +113,7 @@ function clipRender() {
     const badges = v.status === 'fertig' && done.length > 1 ? [v.size === best.size ? 'kleinste Datei' : null, v.ssim === best.ssim ? 'bestes Bild' : null, v.speed === best.speed ? 'am schnellsten' : null].filter(Boolean) : [];
     return h('div', {class: 'clipcard ' + v.status},
       h('div', {class: 'clipct'}, h('b', {}, v.label), badges.map(b => h('span', {class: 'chip acc'}, b))),
+      v.notes && v.notes.length ? h('div', {class: 'muted small'}, v.notes.join(' · ')) : null,
       v.status === 'fertig' ? h('div', {class: 'clipstats'},
         h('div', {}, h('span', {class: 'muted small'}, 'Größe'), h('b', {}, fmtSize(v.size)), h('small', {class: 'muted'}, clipPct(v.ratio) + ' der Quelle · ' + v.kbps + ' kbit/s')),
         h('div', {}, h('span', {class: 'muted small'}, 'Bild'), h('b', {}, clipImgQuality(v.ssim)), h('small', {class: 'muted'}, 'SSIM ' + v.ssim.toFixed(4).replace('.', ',') + ' · PSNR ' + v.psnr.toFixed(1).replace('.', ',') + ' dB')),

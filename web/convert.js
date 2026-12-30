@@ -1,3 +1,22 @@
+import { $, BACKEND_FULL, S, api, destWay, encoderName, fmtSize, hwResult, infoBtn, openBrowser, pathLabel, pickFrom, renderFileList, resolveBackend, rootNameOf, toast, workingBackends } from './app.js';
+import { CV, cvNameList, cvPopFill, cvPopPlace, cvRow, cvTrackRow } from './convert-tracks.js';
+import { openClip } from './clip.js';
+import { qCurrent, qSetStage } from './crf.js';
+import { enhAny, enhBody, enhSummary, planBarNote, planEl } from './enhance.js';
+import { VSTEPS, applySteps, vGo } from './flow.js';
+import { icon } from './icons.js';
+import { LIB, LIBUI } from './library.js';
+import { lossAvailable, lossBody, lossSummaryText } from './lossless.js';
+import { Q } from './quality.js';
+import { cleanRules, nameRules } from './rename.js';
+import { fill, h, setField } from './settings.js';
+import { TRK, chTxt, codecTxt, fileLabel, langName, trkGlobalList, trkHasPrefs, trkLoadAll, trkPlan, trkPrefLine, trkRules, trkRulesSave, trkSet, trkSum, trkSumText, trkWarnings } from './tracks.js';
+import { trkGlobalRules, trkRuleSuggestionList, trkRuleSuggestions, trkRulesBody } from './tracks-rules.js';
+import { TP } from './trkplan.js';
+import { vfTime } from './verify.js';
+
+export { CV };
+
 'use strict';
 /* Konvertieren: eine Seite mit Karten (Video, Ton, Untertitel, Regeln, Name & Ziel, Prüfen) statt vieler Schritte und einem Details-Fenster.
    Video hat zwei Schritte: 1 Dateien, 2 Konvertieren (Audio nur die eine Ansicht). Jede Karte zeigt eine Zeile mit dem Wichtigsten und klappt an Ort
@@ -8,11 +27,10 @@
    so funktionieren Voreinstellungen, Speichern und Starten unverändert. Die Berechnung steckt in trkplan.js (TP) und quality.js (Q).
    Nutzt S, $, h(), fill(), api(), icon(), setField(), trk*() usw. aus den anderen Dateien (nur zur Laufzeit). */
 
-const CV = {card: {}, gsel: {}, reviewed: new Set(), inh: {}, open: new Set(), unfold: new Set(), pop: null, qOpen: false, groups: [], bad: [], names: {}};
 
 // ---------- Hilfen ----------
 // Feld der Oberfläche setzen und die übliche Verarbeitung auslösen (Speichern, Vorschau, Neuzeichnen)
-function cvSet(id, v) { setField(id, v); $('#' + id).dispatchEvent(new Event('input', {bubbles: true})); }
+export function cvSet(id, v) { setField(id, v); $('#' + id).dispatchEvent(new Event('input', {bubbles: true})); }
 function cvSelect(id, labels, aria) {
   const src = $('#' + id);
   const sel = h('select', {'aria-label': aria || id, onchange: ev => cvSet(id, ev.target.value)});
@@ -35,12 +53,11 @@ function cvVideoDesc(info) {
   return [CV_SRC_CODEC[v.codec] || (v.codec || '?').toUpperCase(), v.height ? v.height + 'p' : '', v.bitDepth ? v.bitDepth + ' Bit' : ''].filter(Boolean).join(' · ');
 }
 function cvBitrate(info) { const v = cvVideoStream(info); const b = (v && v.bitRate) || (info.bitRate && info.bitRate > 0 ? info.bitRate : 0); return b ? (b >= 1e6 ? (b / 1e6).toFixed(1).replace('.', ',') + ' Mbit/s' : Math.round(b / 1000) + ' kbit/s') : 'unbekannt'; }
-const cvTrackName = r => langName(r.lang) + ' · ' + trkDesc(r.s);
 const cvSigText = info => { const g = TP.signature(info); return 'Ton: ' + (g.audio.map(l => l === 'und' ? '?' : langName(l)).join(', ') || 'keiner') + ' · Untertitel: ' + (g.sub.map(l => l === 'und' ? '?' : langName(l)).join(', ') || 'keine'); };
 
 // ---------- Aufbau: welche Teile sind sichtbar? ----------
 // Video: Schritt 1 (Dateien, Voreinstellungen, Ordner-Tipps) und Schritt 2 (Konvertieren). Audio: Dateien und Karten in einer Ansicht.
-function cvLayout() {
+export function cvLayout() {
   const conv = S.step === 'convert', video = S.world === 'video', st = S.vstep, show = (id, on) => { const e = $('#' + id); if (e) e.classList.toggle('hidden', !on); };
   show('cvStepper', conv && video);
   show('cvFiles', conv && (!video || st === 1));
@@ -70,49 +87,18 @@ function cvOpenCard(id) {
 }
 // frühere Reiter des Fensters „Details“ führen jetzt zur passenden Karte
 const CV_OLD_TAB = {dest: 'name', name: 'name', video: 'video', audio: 'video', tracks: 'audio', verify: 'check'};
-function openSheet(tab) { cvOpenCard(CV_OLD_TAB[tab] || 'video'); }
-
-// ---------- kleine Fenster am Satz (Popover) ----------
-function cvClosePop() {
-  if (!CV.pop) return;
-  CV.pop.el.remove(); document.removeEventListener('pointerdown', cvPopOutside, true); document.removeEventListener('keydown', cvPopKey, true); CV.pop = null;
-}
-const cvPopOutside = e => { if (CV.pop && !CV.pop.el.contains(e.target) && !CV.pop.anchor.contains(e.target) && !e.target.closest('dialog')) cvClosePop(); };
-const cvPopKey = e => { if (e.key === 'Escape') cvClosePop(); };
-function cvPopFill() {
-  if (!CV.pop) return;
-  const b = CV.pop.el.querySelector('.cvpop-b'), a = document.activeElement;
-  if (b.contains(a) && /^(INPUT|TEXTAREA)$/.test(a.tagName) && a.type !== 'checkbox') return; // nicht mitten im Tippen neu bauen
-  fill(b, CV.pop.build());
-}
-function cvPopPlace() {
-  const el = CV.pop.el;
-  if (matchMedia('(max-width:700px)').matches) { el.style.left = el.style.top = ''; return; } // Handy: als Blatt unten (CSS)
-  const r = CV.pop.anchor.getBoundingClientRect(), w = el.offsetWidth, hh = el.offsetHeight;
-  el.style.left = Math.max(8, Math.min(r.left, innerWidth - w - 8)) + 'px';
-  const below = r.bottom + 8, top = below + hh > innerHeight - 8 ? Math.max(8, r.top - hh - 8) : below;
-  el.style.top = top + 'px';
-}
-function cvPop(anchor, title, build) {
-  if (CV.pop && CV.pop.anchor === anchor) { cvClosePop(); return; }
-  cvClosePop();
-  const el = h('div', {class: 'cvpop', role: 'dialog', 'aria-label': title}, h('div', {class: 'cvpop-h'}, h('b', {}, title), h('button', {type: 'button', class: 'small ghost', 'aria-label': 'Schließen', onclick: cvClosePop}, '✕')), h('div', {class: 'cvpop-b'}));
-  document.body.append(el);
-  CV.pop = {el, anchor, build};
-  cvPopFill(); cvPopPlace();
-  document.addEventListener('pointerdown', cvPopOutside, true); document.addEventListener('keydown', cvPopKey, true);
-}
-const tok = (text, onclick, cls, title) => h('button', {type: 'button', class: 'tok' + (cls ? ' ' + cls : ''), title: title || null, onclick: ev => onclick(ev.currentTarget)}, text);
+export function openSheet(tab) { cvOpenCard(CV_OLD_TAB[tab] || 'video'); }
 
 // Textbausteine für die Zusammenfassungen
 function cvDestText() {
-  const custom = $('#outMode').value === 'custom', dir = $('#outDir').value.trim();
+  const custom = destWay() === 'folder', dir = $('#outDir').value.trim();
   return custom ? (dir ? 'Ordner ' + pathLabel(dir).split(/[\\/]/).filter(Boolean).slice(-2).join('/') : 'eigenem Ordner (fehlt noch)') : 'neben der Quelle';
 }
+const srcFate = () => destWay() === 'replace' ? 'Original wird ersetzt' : 'Original bleibt';
 function cvCheckText() {
-  const t = $('#vfTracks').checked, d = $('#vfDecode').checked, del = $('#deleteSource').checked;
+  const t = $('#vfTracks').checked, d = $('#vfDecode').checked;
   const what = t && d ? 'Spuren und Decode-Test' : t ? 'Spuren' : d ? 'Decode-Test' : 'nur Grundprüfung';
-  return what + (del ? ', Original löschen' : '');
+  return what;
 }
 
 // ---------- Dateien ----------
@@ -142,138 +128,8 @@ function qualityControl(compact) {
   return h('div', {class: 'qctl'}, seg, slider,
     h('div', {class: 'qline muted small'}, custom ? 'Eigener Wert · ' : '', scale + ' ' + $('#vCrf').value, ' · ', encoderName(c.backend, c.codec)));
 }
-function renderQualityControls() { const m = $('#vQualityMount'); if (m) fill(m, qualityControl(true)); }
+export function renderQualityControls() { const m = $('#vQualityMount'); if (m) fill(m, qualityControl(true)); }
 
-// ---------- Zeilen der Tabelle ----------
-function cvRow(label, before, after, o) {
-  o = o || {};
-  const nob = before === null; // Zeile ohne „Vorher“ (z. B. Geschwindigkeit, Encoder)
-  return h('div', {class: 'cvr' + (o.cls ? ' ' + o.cls : '') + (nob ? ' nob' : ''), role: 'row'},
-    h('div', {class: 'cvk', role: 'rowheader'}, label, o.info ? infoBtn(o.info) : null),
-    nob ? null : h('div', {class: 'cvb'}, before),
-    nob ? null : h('div', {class: 'cva', 'aria-hidden': 'true'}, '→'),
-    h('div', {class: 'cvn' + (o.ai ? ' aib' : '')}, after),
-    o.extra ? h('div', {class: 'cvx'}, o.extra) : null);
-}
-// eine Änderung an der n-ten Spur für ALLE Dateien der Gruppe (gleiche Rahmendaten: die n-te Tonspur ist überall die n-te Tonspur)
-function cvEach(g, ord, fn) {
-  g.items.forEach(it => { const s = TP.atOrdinal(it.info, ord); if (s) { fn(it, s); delete CV.inh[it.f.path + '#' + s.index]; } });
-  cvRender();
-}
-function cvSetKind(g, ord, want, type) {
-  cvEach(g, ord, (it, s) => {
-    const a0 = trkPlanAuto(it.info).tracks.find(x => x.index === s.index);
-    const autoKind = !a0 || !a0.kept ? 'drop' : (type === 'audio' && a0.action === 'encode') ? 'encode' : 'copy';
-    trkSet(it.f, s.index, want === autoKind ? {action: undefined, codec: undefined, kbps: undefined} : {action: want, codec: undefined, kbps: undefined});
-  });
-}
-const cvKind = r => !r.kept ? 'drop' : (r.type === 'audio' && r.action === 'encode') ? 'encode' : 'copy';
-
-function cvReasons(g, ex, r) {
-  const out = [], key = ex.f.path + '#' + r.index, edit = trkEdit(ex.f, r.index);
-  if (CV.inh[key] && Object.keys(edit).length) out.push({kind: 'inherit', text: 'Übernommen aus ' + CV.inh[key] + ': dort wurde dieselbe Spur schon kontrolliert.', undo: () => {
-    g.items.forEach(it => { Object.keys(it.f.tracks || {}).forEach(k => { if (CV.inh[it.f.path + '#' + k]) { trkSet(it.f, +k, {action: undefined, codec: undefined, kbps: undefined, forced: undefined, default: undefined, title: undefined, lang: undefined}); delete CV.inh[it.f.path + '#' + k]; } }); });
-    cvRender(); }});
-  const ord = TP.ordinal(ex.info, r.index);
-  TP.autoReasons(r).forEach(a => {
-    if ((a.kind === 'rule' || a.kind === 'lang') && r.own) return; // eigene Entscheidung gilt
-    const undo = {
-      rule: () => cvSetKind(g, ord, 'copy', r.type), lang: () => cvSetKind(g, ord, 'copy', r.type),
-      default: () => cvEach(g, ord, (it, s) => trkSet(it.f, s.index, {default: false})),
-      forced: () => cvEach(g, ord, (it, s) => trkSet(it.f, s.index, {forced: false})),
-    }[a.kind];
-    const text = {rule: a.text.replace(/^Regel: /, 'Regel „') + '“ angewendet', lang: 'Sprache nicht in deiner Liste – wird entfernt', default: 'Standard-Spur nach deiner Rangliste',
-      forced: 'Als Forced erkannt: ' + a.text.replace(/^Wahrscheinlich Forced \(/, '').replace(/\)$/, '') + '. Passt zu deinem Wunsch.'}[a.kind];
-    out.push({kind: a.kind, text, undo});
-  });
-  if (r.kept && r.type === 'subtitle' && r.guess) out.push({kind: 'suggest', text: `Vorschlag: ${TP.guessText(r.guess)} – wahrscheinlich ein Forced-Untertitel (erzwungene Untertitel).`, apply: 'Als Forced markieren',
-    do: () => cvEach(g, ord, (it, s) => trkSet(it.f, s.index, {forced: true}))});
-  return out;
-}
-function cvAiBlock(reasons) {
-  return reasons.map(a => h('div', {class: 'cvai'}, h('span', {class: 'ai'}, h('i', {}, icon('news')), a.kind === 'suggest' ? ' Vorschlag' : a.kind === 'inherit' ? ' Übernommen' : ' Automatisch'), h('span', {class: 'cvwhy'}, a.text),
-    h('button', {type: 'button', class: 'small', onclick: a.kind === 'suggest' ? a.do : a.undo}, a.kind === 'suggest' ? a.apply : 'rückgängig')));
-}
-
-// Format und Bitrate einer umzuwandelnden Tonspur (im Fenster am Ziel und im Editor „⋯“)
-function cvEncFields(g, ord, r) {
-  const e = trkEncInfo(r);
-  return h('div', {class: 'cvencf'}, h('div', {class: 'trkgrid'},
-    h('label', {}, h('span', {class: 'lt'}, 'Format'), h('select', {'aria-label': 'Zielformat', onchange: ev => { const c = ev.target.value; cvEach(g, ord, (it, t) => trkSet(it.f, t.index, {action: 'encode', codec: c, kbps: REC_KBPS[c]})); }},
-      Object.keys(REC_NAME).map(c => h('option', {value: c, selected: c === e.c}, REC_NAME[c])))),
-    e.c !== 'flac' ? h('label', {}, h('span', {class: 'lt'}, 'Bitrate je Stereo-Paar (kbit/s)'), h('input', {type: 'number', min: 32, max: 640, value: e.per, 'aria-label': 'Bitrate je Stereo-Paar',
-      onchange: ev => { const k = +ev.target.value; ev.target.blur(); cvEach(g, ord, (it, t) => trkSet(it.f, t.index, {action: 'encode', kbps: k > 0 ? k : undefined, codec: trkEdit(it.f, t.index).codec || e.c})); }})) : null),
-    h('p', {class: 'muted small' + (e.capped ? ' cap' : '')}, trkEncExplain(r)));
-}
-// kleines Fenster am Ziel „→ E-AC-3 … 640 kbit/s“: wird bei jeder Änderung neu aufgebaut, deshalb sucht es seine Spur jedes Mal neu
-function popEnc(gkey, ord) {
-  const g = CV.groups.find(x => x.key === gkey), ex = g && g.items[0], s = ex && TP.atOrdinal(ex.info, ord), r = s && ex.plan.tracks.find(x => x.index === s.index);
-  if (!r || !r.kept || r.action !== 'encode') return [h('p', {class: 'muted small'}, 'Diese Spur wird nicht mehr umgewandelt.')];
-  return [cvEncFields(g, ord, r), isLossless(r.s) ? h('p', {class: 'small warn'}, 'Diese Spur ist verlustfrei. Beim Kleinermachen geht ein Teil der Qualität unwiderruflich verloren; „unverändert“ ist verlustfrei und am schnellsten.') : null];
-}
-
-function cvTrackEditor(g, ex, r, ord) {
-  const s = r.s, e = trkEdit(ex.f, s.index), isA = r.type === 'audio', enc = r.kept && r.action === 'encode' && isA;
-  const val = e.lang !== undefined ? normLang(e.lang) : normLang(s.lang);
-  const langSel = h('select', {'aria-label': 'Sprache', onchange: ev => { const v = ev.target.value; cvEach(g, ord, (it, t) => trkSet(it.f, t.index, {lang: v === normLang(t.lang) || (!v && noLang(t.lang)) ? undefined : v})); }},
-    [h('option', {value: '', selected: noLang(val) && !val}, 'Unbekannt (keine Angabe)'), LANGS.map(([c, n]) => h('option', {value: c, selected: c === val}, n + ' (' + c + ')')),
-      val && !LANGS.some(x => x[0] === val) && val !== 'und' ? h('option', {value: val, selected: true}, val.toUpperCase() + ' (' + val + ')') : null]);
-  return h('div', {class: 'cved'}, h('div', {class: 'trkgrid'},
-    h('label', {}, h('span', {class: 'lt'}, 'Titel (so heißt die Spur im Player)'), h('input', {value: e.title !== undefined ? e.title : (s.title || ''), placeholder: isA ? 'z. B. Deutsch 5.1' : 'z. B. Deutsch',
-      onchange: ev => { const v = ev.target.value; cvEach(g, ord, (it, t) => trkSet(it.f, t.index, {title: v === (t.title || '') ? undefined : v})); }})),
-    h('label', {}, h('span', {class: 'lt'}, 'Sprache'), langSel)),
-    enc ? cvEncFields(g, ord, r) : null,
-    enc && isLossless(s) ? h('p', {class: 'small warn'}, 'Diese Spur ist verlustfrei. Beim Kleinermachen geht ein Teil der Qualität unwiderruflich verloren; „unverändert“ ist verlustfrei und am schnellsten.') : null);
-}
-
-function cvTrackRow(g, ex, r, n) {
-  const s = r.s, isA = r.type === 'audio', ord = TP.ordinal(ex.info, r.index), key = g.key + '#' + ord.type + ord.n, open = CV.open.has(key), kind = cvKind(r);
-  const reasons = cvReasons(g, ex, r);
-  const before = h('div', {}, h('div', {}, cvTrackName({lang: s.lang, s, type: r.type})),
-    h('div', {class: 'muted small'}, [s.title ? '„' + s.title + '“' : null, s.default ? 'Standard' : null, s.forced ? 'Forced' : null, !isA && s.frames ? s.frames + ' Zeilen' : null].filter(Boolean).join(' · ') || 'Spur ' + s.index));
-  const opts = isA ? [['copy', 'unverändert'], ['encode', 'umwandeln'], ['drop', 'entfernen']] : [['copy', 'behalten'], ['drop', 'entfernen']];
-  const act = h('select', {class: 'cvact ' + kind, 'aria-label': (isA ? 'Ton ' : 'Untertitel ') + n + ': was passiert?', onchange: ev => cvSetKind(g, ord, ev.target.value, r.type)},
-    opts.map(([v, t]) => h('option', {value: v, selected: v === kind}, t)));
-  const flags = [];
-  if (r.kept) {
-    if (!isA) flags.push(h('button', {type: 'button', class: 'cvflag' + (r.forced ? ' on' : ''), 'aria-pressed': r.forced ? 'true' : 'false', title: 'Forced = erzwungene Untertitel, werden nur bei fremdsprachigen Stellen gezeigt',
-      onclick: () => { const want = !r.forced; cvEach(g, ord, (it, t) => trkSet(it.f, t.index, {forced: want === !!t.forced ? undefined : want})); }}, 'Forced'));
-    flags.push(h('button', {type: 'button', class: 'cvflag' + (r.def ? ' on' : ''), 'aria-pressed': r.def ? 'true' : 'false', title: 'Diese Spur startet der Player automatisch',
-      onclick: () => {
-        if (isA) cvEach(g, ord, (it, t) => trkToggleAudioDefault(it.f, it.info, t.index));
-        else { const want = !r.def; cvEach(g, ord, (it, t) => trkSet(it.f, t.index, {default: want === !!t.default ? undefined : want})); }
-      }}, 'Standard'));
-  }
-  const after = h('div', {class: 'cvafter'}, act, kind === 'encode' ? h('button', {type: 'button', class: 'cvenc', title: 'Zielformat und Bitrate ändern', onclick: ev => cvPop(ev.currentTarget, 'Ton ' + n + ' umwandeln', () => popEnc(g.key, ord)) }, '→ ' + trkTargetDesc(r) + ' ▾') : null, flags,
-    h('button', {type: 'button', class: 'cvmore', 'aria-expanded': open ? 'true' : 'false', title: 'Titel, Sprache und Format ändern', onclick: () => { open ? CV.open.delete(key) : CV.open.add(key); cvRender(); }}, open ? '▴' : '⋯'));
-  const noLg = r.kept && noLang(r.lang);
-  const extra = [cvAiBlock(reasons),
-    noLg ? h('div', {class: 'cvwarn small'}, icon('warn'), ' Die Sprache fehlt. Ohne Sprache ordnet Plex die Spur nicht richtig zu. ', h('button', {type: 'button', class: 'small', onclick: () => { CV.open.add(key); cvRender(); }}, 'Sprache festlegen')) : null,
-    open ? cvTrackEditor(g, ex, r, ord) : null];
-  return cvRow((isA ? 'Ton ' : 'Untertitel ') + n, before, after, {ai: reasons.length > 0, cls: (!r.kept ? 'dropped ' : '') + (reasons.length ? 'hasai' : ''), extra: extra.flat().filter(Boolean).length ? extra : null});
-}
-
-// Dateiname: Beispiel für die erste Datei der Gruppe (vom Server berechnet)
-// Alle Dateinamen einzeilig („alt → neu“) direkt unter den Namensfeldern, auch wenn noch nichts umbenannt wird (so sieht man, was man ändern kann); Vorschau vom Server in einer Anfrage für alle Dateien
-function cvNameList(files) {
-  const pat = $('#pattern').value.trim(), rules = cleanRules(nameRules()), suf = $('#suffix').value;
-  if (!files.length) return null;
-  const renaming = !!(pat || rules.length || suf);
-  const target = S.world === 'video' ? {codec: $('#vCodec').value, height: +$('#vHeight').value, bitDepth: +$('#vDepth').value, container: $('#vContainer').value} : {container: outExt()};
-  const body = {items: files.map(f => f.path), pattern: pat, replace: rules, suffix: suf, ext: outExt(), mode: 'convert', target}, k = 'L' + JSON.stringify(body);
-  const box = h('div', {class: 'cvnamelist', 'aria-label': 'Neue Dateinamen'});
-  const paint = items => {
-    const seen = {}; items.forEach(x => { if (!x.error) seen[x.new.toLowerCase()] = (seen[x.new.toLowerCase()] || 0) + 1; });
-    const bad = items.filter(x => x.error || seen[x.new.toLowerCase()] > 1).length;
-    fill(box, h('div', {class: 'cvnlh muted small'}, items.length + (items.length === 1 ? ' Datei' : ' Dateien') + (renaming ? ' bekommen einen neuen Namen' : ' behalten ihren Namen – Muster, Zusatz oder Ersetzung oben ändern ihn') + (bad ? ' · ' : ''), bad ? h('span', {class: 'bad'}, bad + (bad === 1 ? ' Problem' : ' Probleme')) : null),
-      items.map(x => { const dup = !x.error && seen[x.new.toLowerCase()] > 1;
-        return h('div', {class: 'cvnl' + (x.error || dup ? ' bad' : '')}, h('span', {class: 'o', title: x.old}, x.old), h('span', {class: 'ar'}, '→'),
-          h('span', {class: 'n', title: x.error ? x.error : x.new}, x.error ? x.error : x.new + (dup ? ' (doppelt!)' : ''))); }));
-  };
-  if (CV.names[k]) paint(CV.names[k]);
-  else { fill(box, h('div', {class: 'cvnlh muted small'}, 'Namen werden berechnet …')); api('/api/rename/preview', body).then(r => { CV.names[k] = r.items || []; paint(CV.names[k]); }).catch(() => fill(box, h('div', {class: 'cvnlh bad small'}, 'Vorschau nicht möglich'))); }
-  return box;
-}
 // ---------- Gruppen ----------
 function cvGroups(items) {
   const map = new Map();
@@ -282,7 +138,7 @@ function cvGroups(items) {
   list.forEach((g, i) => { g.n = i + 1; g.name = 'Gruppe ' + (i + 1); });
   return list;
 }
-const cvUnreviewed = () => (S.world === 'video' && CV.groups.length > 1) ? CV.groups.filter(g => !CV.reviewed.has(g.key)).length : 0;
+export const cvUnreviewed = () => (S.world === 'video' && CV.groups.length > 1) ? CV.groups.filter(g => !CV.reviewed.has(g.key)).length : 0;
 function cvPropagate(src) {
   const ex = src.items[0], edits = ex.f.tracks || {};
   if (!Object.keys(edits).length) return 0;
@@ -308,9 +164,8 @@ function cvReview(g) {
 // Hinweise oberhalb der Tabelle
 function cvWarnings(files, g, items) {
   const w = [];
-  if ($('#outMode').value === 'custom' && !$('#outDir').value.trim()) w.push('Es ist kein Zielordner angegeben.');
-  if ($('#deleteSource').checked) w.push('Die Quelldateien werden nach bestandener Prüfung sofort und endgültig GELÖSCHT.');
-  if ($('#exists').value === 'overwrite') w.push('Vorhandene Zieldateien werden überschrieben.');
+  if (destWay() === 'folder' && !$('#outDir').value.trim()) w.push('Es ist kein Zielordner angegeben.');
+  if (destWay() === 'replace') w.push('Die Quelldateien werden nach bestandener Prüfung sofort und endgültig GELÖSCHT.');
   if (CV.bad.length) w.push(CV.bad.length + (CV.bad.length === 1 ? ' Datei ließ sich nicht lesen' : ' Dateien ließen sich nicht lesen') + ' (' + CV.bad.slice(0, 2).map(fileLabel).join(', ') + (CV.bad.length > 2 ? ' …' : '') + '). Sie werden trotzdem versucht, ohne Spurauswahl.');
   if (g) {
     const ex = g.items[0];
@@ -351,22 +206,50 @@ const cvNumber = (id, aria, min, max) => h('input', {type: 'number', class: 'cvn
 const SPEED_HINT = {slow: 'kleinste Datei, dauert länger', medium: 'guter Kompromiss', fast: 'schneller, Datei etwas größer', veryfast: 'sehr schnell, Datei größer'};
 
 // ---------- Inhalt der Karten „Name & Ziel“, „Prüfen“, „Regeln“ ----------
+// Name & Ziel: EINE Frage mit drei Wegen statt dreier sich überschneidender Fragen. Die gespeicherten Felder bleiben (outMode, deleteSource, exists):
+//   Neben dem Original  = outMode „same“, Original bleibt     In einem anderen Ordner = outMode „custom“, Original bleibt
+//   Original ersetzen   = outMode „same“, deleteSource (das Original wird nach bestandener Prüfung gelöscht; heißt das Ergebnis gleich, nimmt es den Platz ein)
+// „Schon da“: standardmäßig bekommt die neue Datei eine Nummer „(2)“; ein Häkchen überspringt stattdessen (Fortsetzen eines Ordners). Überschreiben gibt es hier nicht mehr.
+const WAYS = {beside: 'Neben dem Original', folder: 'In einem anderen Ordner …', replace: 'Original ersetzen'};
+const WAY_HINT = {
+  beside: 'Das Original bleibt, die neue Datei steht daneben. Gibt es den Namen schon, bekommt sie eine Nummer, z. B. „Lied (2).mp3“.',
+  folder: 'Das Original bleibt unberührt, die neue Datei kommt in den Ordner unten.',
+  replace: 'Achtung: Das Original wird nach bestandener Prüfung sofort und endgültig gelöscht (kein Papierkorb). Heißt das Ergebnis genauso (gleiche Endung), nimmt es den Platz des Originals ein, sonst steht es daneben.',
+};
+export function destSetWay(w) {
+  S.destNote = '';
+  const src = $('#deleteSource');
+  src.checked = w === 'replace';
+  src.dispatchEvent(new Event('input', {bubbles: true}));
+  cvSet('outMode', w === 'folder' ? 'custom' : 'same');
+}
+function cvWayGroup(grp, way) {
+  return grp('Was soll mit dem Ergebnis geschehen?', h('div', {class: 'pills', role: 'radiogroup', 'aria-label': 'Speichern'}, Object.entries(WAYS).map(([v, t]) =>
+    h('button', {type: 'button', role: 'radio', 'data-way': v, class: 'pill' + (v === way ? ' on' : ''), 'aria-checked': v === way ? 'true' : 'false', onclick: () => destSetWay(v)}, t))),
+    h('span', {class: 'small ' + (way === 'replace' ? 'warn' : 'muted')}, WAY_HINT[way]), infoBtn('destWay'));
+}
+function cvSkipGroup(grp) {
+  const skip = $('#exists').value === 'skip';
+  return h('label', {class: 'check cvskip'}, h('input', {type: 'checkbox', checked: skip, onchange: ev => cvSet('exists', ev.target.checked ? 'skip' : 'rename')}),
+    h('span', {}, 'Schon umgewandelte überspringen', h('small', {class: 'muted'}, ' – ist die Zieldatei schon da, wird diese Datei nicht noch einmal umgewandelt (praktisch, wenn du einen Ordner ein zweites Mal startest)')));
+}
 function cvDestBody(files) {
-  const custom = $('#outMode').value === 'custom', grp = (label, ...kids) => h('div', {class: 'tgrp'}, h('span', {class: 'lt'}, label), ...kids);
+  const way = destWay(), grp = (label, ...kids) => h('div', {class: 'tgrp'}, h('span', {class: 'lt'}, label), ...kids);
+  const sfx = document.querySelector('#nameStore .cvsuffix');
+  if (sfx) sfx.classList.toggle('hidden', way === 'replace'); // beim Ersetzen gibt es keinen Namenszusatz
   return [
-    grp('Speichern', cvPills('outMode', {same: 'Neben der Quelle', custom: 'Eigener Ordner …'}, 'Speicherort')),
-    custom ? h('div', {class: 'tgrp'}, h('div', {class: 'row'}, h('input', {value: $('#outDir').value, placeholder: '/output', 'aria-label': 'Zielordner', onchange: ev => cvSet('outDir', ev.target.value.trim())}),
+    S.destNote ? h('div', {class: 'banner warn'}, icon('warn'), ' ' + S.destNote) : null,
+    cvWayGroup(grp, way),
+    way === 'folder' ? h('div', {class: 'tgrp'}, h('div', {class: 'row'}, h('input', {value: $('#outDir').value, placeholder: '/output', 'aria-label': 'Zielordner', onchange: ev => cvSet('outDir', ev.target.value.trim())}),
       h('button', {type: 'button', class: 'small', onclick: async () => { const x = await openBrowser('dir', $('#outDir').value); if (x) cvSet('outDir', x.dir); }}, '…'))) : null,
-    custom ? grp('Struktur', cvPills('outStruct', {keep: 'Ordnerstruktur beibehalten', flat: 'Alles in einen Ordner'}, 'Struktur')) : null,
-    grp('Wenn die Datei schon da ist', cvPills('exists', {rename: 'Beide behalten', skip: 'Überspringen', overwrite: 'Überschreiben'}, 'Wenn Datei existiert'),
-      h('span', {class: 'small ' + ($('#exists').value === 'overwrite' ? 'warn' : 'muted')}, EXISTS_HINT[$('#exists').value] || '')),
+    way === 'folder' ? grp('Struktur', cvPills('outStruct', {keep: 'Ordnerstruktur beibehalten', flat: 'Alles in einen Ordner'}, 'Struktur')) : null,
+    cvSkipGroup(grp),
     h('div', {class: 'tgrp cvnamebox', 'data-nameslot': '1'}), // #nameStore (Dateiname, Muster, Ersetzungen) wird hier eingehängt
     cvNameList(files)];
 }
 function cvCheckBody() {
   const w = S.world;
   return [cvOpt('vfTracks', 'Spuren & Größe', vfTime(w, 'tracks')[0]), cvOpt('vfDecode', 'Komplett durchlesen (Decode-Test)', vfTime(w, 'decode')[0]),
-    cvOpt('deleteSource', 'Original danach löschen', 'unwiderruflich, kein Papierkorb', true),
     h('p', {class: 'muted small'}, 'Die neue Datei wird immer auf Lesbarkeit und Laufzeit geprüft. Das Original bleibt, bis alles stimmt.')];
 }
 function cvRulesBody(items) {
@@ -379,6 +262,14 @@ const cvRulesSummary = items => {
   const r = trkRules(), n = trkGlobalList().filter(e => e.on).length + r.audio.length;
   return (n ? n + (n === 1 ? ' Regel aktiv' : ' Regeln aktiv') : 'keine Regeln') + (trkHasPrefs() && r.usePrefs ? ' · Sprach-Wünsche an' : '');
 };
+
+// H.265 auf der CPU: 10 Bit sind fast immer besser (weniger Banding, oft etwas kleiner), auch bei 8-Bit-Quellen – als Vorschlag, nicht als Zwang
+function cvTenHint(srcD) {
+  if ($('#vCodec').value !== 'hevc' || resolveBackend().id !== 'cpu' || $('#vDepth').value === '10' || (srcD && srcD > 8)) return null;
+  const set = $('#vDepth').value === '8' ? 'Du hast 8 Bit gewählt. ' : '';
+  return h('div', {class: 'small cvhint good'}, icon('info'), ' ' + set + '10 Bit sind bei H.265 meist besser (weniger Stufen in Verläufen, oft etwas kleiner, ~15 % mehr Rechenzeit). Sehr alte Fernseher und Player können es nicht abspielen. ',
+    h('button', {type: 'button', class: 'small', onclick: () => cvSet('vDepth', '10')}, '10 Bit nehmen'), infoBtn('vDepth'));
+}
 
 // ---------- Video ----------
 function cvVideoTable(items) {
@@ -401,7 +292,7 @@ function cvVideoTable(items) {
   const facts = LIB.sourceFacts(items.map(it => ({f: it.f, info: it.info, size: it.f.size})), {audio: cvShortName, sub: cvShortName}), hint = copy ? null : LIB.convertHint(facts, $('#vCodec').value);
   vRows.push(cvRow('Video', cvVideoDesc(ex.info), h('div', {class: 'cvafter'}, cvSelect('vCodec', CV_CODEC, 'Video-Codec'), copy ? h('span', {class: 'muted small'}, 'Bild wird nicht neu kodiert') :
     [cvSelect('vHeight', {0: 'wie Quelle' + (srcH ? ' (' + srcH + 'p)' : '')}, 'Auflösung'), cvSelect('vDepth', {0: 'wie Quelle' + (srcD ? ' (' + srcD + ' Bit)' : '')}, 'Bit-Tiefe')]),
-    {cls: vch ? 'chg' : '', extra: hint ? [h('div', {class: 'small cvhint ' + (hint.tone || 'plain')}, icon(hint.tone === 'warn' ? 'warn' : 'info'), ' ', hint.text)] : null}));
+    {cls: vch ? 'chg' : '', extra: [hint ? h('div', {class: 'small cvhint ' + (hint.tone || 'plain')}, icon(hint.tone === 'warn' ? 'warn' : 'info'), ' ', hint.text) : null, cvTenHint(srcD)].filter(Boolean)}));
   vRows.push(cvRow('Container', CV_FORMAT(ex.info.format), h('div', {class: 'cvafter'}, cvSelect('vContainer', {mkv: 'MKV', mp4: 'MP4'}, 'Container')), {cls: CV_FORMAT(ex.info.format) !== $('#vContainer').value.toUpperCase() ? 'chg' : ''}));
   if (!copy) {
     const r = resolveBackend(), codec = $('#vCodec').value, avail = workingBackends(codec).map(id => BACKEND_FULL[id] || id);
@@ -411,6 +302,8 @@ function cvVideoTable(items) {
     vRows.push(cvRow('Encoder', h('span', {class: 'muted small'}, avail.length ? 'Gefunden: ' + avail.join(', ') : hwResult().done ? 'keine Hardware gefunden' : 'Hardware-Erkennung läuft …'),
       h('div', {class: 'cvafter'}, cvPills('vBackend', {auto: 'Automatisch'}, 'Encoder', true), h('span', {class: 'muted small'}, 'Wird verwendet: ', h('b', {}, encoderName(r.id, codec)), ' · ', BACKEND_FULL[r.id] || r.id, r.pref ? ' (bevorzugt laut Einstellungen)' : ''),
         r.id !== 'cpu' ? h('label', {class: 'check'}, cvCheck('vHwDec'), h('span', {}, 'Grafikkarte auch zum Lesen nutzen (fällt bei Fehler automatisch zurück)')) : null)));
+    const pe = planEl(ex.f.path);
+    if (pe) vRows.push(cvRow('Ablauf', null, pe, {info: 'planWhere'}));
   }
   // Ton und Untertitel
   const FOLD = 6;
@@ -433,19 +326,20 @@ function cvVideoTable(items) {
     const def = list.find(r => r.kept && r.def), defTxt = def ? ' · Standard: ' + langName(def.lang) + (def.forced ? ' (Forced)' : '') : '';
     return list.length + ' ' + (list.length === 1 ? one : many) + (enc ? ' · ' + enc + ' umgewandelt' : '') + (drop ? ' · ' + drop + ' entfernt' : '') + (!enc && !drop ? ' · bleiben unverändert' : '') + defTxt;
   };
-  const attention = type => ex.plan.tracks.some(r => r.type === type && (r.own || r.guess || !r.kept || r.why.length || (r.kept && noLang(r.lang)))) || (type === 'audio' ? $('#vAudioMode').value !== 'copy' : $('#vSubMode').value !== 'copy');
+  const attention = type => ex.plan.tracks.some(r => r.type === type && (r.own || r.guess || !r.kept || r.why.length || (r.kept && TP.noLang(r.lang)))) || (type === 'audio' ? $('#vAudioMode').value !== 'copy' : $('#vSubMode').value !== 'copy');
   const vsum = copy ? 'Video wird nicht neu kodiert' : (vsrc ? (CV_SRC_CODEC[vsrc.codec] || (vsrc.codec || '?').toUpperCase()) : '?') + ' → ' + CV_CODEC[$('#vCodec').value] + ' · ' + Q.stageName($('#vQuality').value) + ' · ' + SPEED_NAME[$('#vPreset').value] + ' · ' + (BACKEND_FULL[resolveBackend().id] || '');
   const plainName = !$('#pattern').value.trim() && !cleanRules(nameRules()).length && !$('#suffix').value;
-  const nameSum = 'Name ' + (plainName ? 'bleibt' : 'wird angepasst') + ' · ' + cvDestText() + ' · ' + ({rename: 'Datei da: nummerieren', skip: 'Datei da: überspringen', overwrite: 'Datei da: überschreiben'}[$('#exists').value] || '');
+  const nameSum = 'Name ' + (plainName ? 'bleibt' : 'wird angepasst') + ' · ' + cvDestText() + ($('#exists').value === 'skip' ? ' · Schon vorhandene überspringen' : '') + ' · ' + srcFate();
   return [strip, gline, cvWarnings(null, g, items), cvColHead(),
     cvCard('video', 'video', 'Video', 'cardVideo', vsum, vRows, {id: 'video', open: true}),
+    copy ? null : cvCard('image', 'sparkle', 'Bild verbessern', 'cardImage', enhSummary(), null, {id: 'image', open: enhAny(), body: cvIsOpen('image', enhAny()) ? enhBody(items) : null}),
     cvCard('audio', 'wave', 'Ton', 'cardAudio', sumOf('audio', 'Tonspur', 'Tonspuren') + (nSug ? ' · ' + nSug + (nSug === 1 ? ' Vorschlag' : ' Vorschläge') : ''), aRows, {id: 'audio', open: attention('audio') || nSug > 0}),
     cvCard('subs', 'subs', 'Untertitel', 'cardSubs', sumOf('subtitle', 'Untertitel', 'Untertitel'), sRows, {id: 'subs', open: attention('subtitle')}),
     cvCard('rules', 'shield', 'Regeln', 'trkGlobal', cvRulesSummary(items), null, {id: 'rules', open: false, body: cvRulesBody(items)}),
-    cvCard('name', 'file', 'Name & Ziel', 'cardName', nameSum, null, {id: 'name', open: ($('#outMode').value === 'custom' && !$('#outDir').value.trim()) || $('#exists').value === 'overwrite', body: cvDestBody(S.files.video)}),
-    cvCard('check', 'shield', 'Prüfen', 'tileCheck', cvCheckText().replace(/^./, c => c.toUpperCase()), null, {id: 'check', open: $('#deleteSource').checked, body: cvCheckBody()})];
+    cvCard('name', 'file', 'Name & Ziel', 'cardName', nameSum, null, {id: 'name', open: (destWay() === 'folder' && !$('#outDir').value.trim()) || destWay() === 'replace' || !!S.destNote, body: cvDestBody(S.files.video)}),
+    cvCard('check', 'shield', 'Prüfen', 'tileCheck', cvCheckText().replace(/^./, c => c.toUpperCase()), null, {id: 'check', open: false, body: cvCheckBody()})];
 }
-const SPEED_NAME = {slow: 'Langsam', medium: 'Mittel', fast: 'Schnell', veryfast: 'Sehr schnell'};
+export const SPEED_NAME = {slow: 'Langsam', medium: 'Mittel', fast: 'Schnell', veryfast: 'Sehr schnell'};
 // Hinweis, wenn die Quelle schon klein ist: Neukodieren spart dann kaum Platz
 function cvLowHint(info) {
   const v = cvVideoStream(info), br = (v && v.bitRate) || (info.bitRate > 0 ? info.bitRate : 0), height = v && v.height;
@@ -473,10 +367,11 @@ function cvAudioTable(items) {
     !$('#aCover').parentElement.classList.contains('hidden') ? cvRow('Cover-Bild', pic ? 'vorhanden' : 'keines', h('div', {class: 'cvafter'}, h('label', {class: 'check'}, cvCheck('aCover'), h('span', {}, 'übernehmen'))), {info: 'aCover'}) : null,
   ].filter(Boolean);
   const plainName = !$('#pattern').value.trim() && !cleanRules(nameRules()).length && !$('#suffix').value;
-  const nameSum = 'Name ' + (plainName ? 'bleibt' : 'wird angepasst') + ' · ' + cvDestText();
+  const nameSum = 'Name ' + (plainName ? 'bleibt' : 'wird angepasst') + ' · ' + cvDestText() + ' · ' + srcFate();
   return [cvWarnings(null, null, items), cvColHead(), cvCard('audio', 'audio', 'Audio-Datei', 'cardAudioFile', items.length === 1 ? 'Vorher → Nachher' : items.length + ' Dateien', rows),
-    cvCard('name', 'file', 'Name & Ziel', 'cardName', nameSum, null, {id: 'name', open: $('#outMode').value === 'custom' && !$('#outDir').value.trim(), body: cvDestBody(S.files.audio)}),
-    cvCard('check', 'shield', 'Prüfen', 'tileCheck', cvCheckText().replace(/^./, c => c.toUpperCase()), null, {id: 'check', open: $('#deleteSource').checked, body: cvCheckBody()})];
+    lossAvailable(items) ? cvCard('loss', 'shield', 'Verlustfrei prüfen', 'cardLoss', lossSummaryText(items), null, {id: 'loss', open: false, body: lossBody(items)}) : null,
+    cvCard('name', 'file', 'Name & Ziel', 'cardName', nameSum, null, {id: 'name', open: (destWay() === 'folder' && !$('#outDir').value.trim()) || destWay() === 'replace' || !!S.destNote, body: cvDestBody(S.files.audio)}),
+    cvCard('check', 'shield', 'Prüfen', 'tileCheck', cvCheckText().replace(/^./, c => c.toUpperCase()), null, {id: 'check', open: false, body: cvCheckBody()})];
 }
 
 // ---------- Leisten unten ----------
@@ -496,8 +391,9 @@ function cvBar(files, items) {
     if (items && items.length) { const all = items.filter(x => x.plan); if (all.length) parts.push(trkSumText(trkSum(all), all)); }
   } else parts.push(CV_AFMT[$('#aFormat').value] || '');
   const un = cvUnreviewed();
-  fill($('#startInfo'), parts.filter(Boolean).join(' · '), un ? h('span', {class: 'warn'}, ' · ' + (un === 1 ? '1 Gruppe' : un + ' Gruppen') + ' noch nicht kontrolliert') : null);
-  const custom = $('#outMode').value === 'custom' && !$('#outDir').value.trim();
+  const cpuNote = S.world === 'video' && items && items.length && $('#vCodec').value !== 'copy' ? planBarNote(items[0].f.path) : null;
+  fill($('#startInfo'), parts.filter(Boolean).join(' · '), cpuNote, un ? h('span', {class: 'warn'}, ' · ' + (un === 1 ? '1 Gruppe' : un + ' Gruppen') + ' noch nicht kontrolliert') : null);
+  const custom = destWay() === 'folder' && !$('#outDir').value.trim();
   $('#start').disabled = !n || custom;
   $('#start').title = !n ? 'Zuerst Dateien hinzufügen' : custom ? 'Zielordner angeben' : '';
 }
@@ -507,7 +403,7 @@ function cvBar(files, items) {
 function cvNameHome() { const st = $('#nameStore'); if (st && st.parentElement.id !== 'fieldStore') $('#fieldStore').append(st); }
 function cvNameDock(box) { const slot = box.querySelector('[data-nameslot]'); if (slot) slot.append($('#nameStore')); }
 let cvSeq = 0, cvRaf = 0;
-function cvRender() {
+export function cvRender() {
   if (S.step !== 'convert') return;
   cancelAnimationFrame(cvRaf);
   cvRaf = requestAnimationFrame(cvRenderNow);
@@ -547,7 +443,7 @@ async function cvRenderNow() {
   cvPopFill();
 }
 
-function wireConvert() {
+export function wireConvert() {
   matchMedia('(max-width:700px)').addEventListener('change', () => { if (CV.pop) cvPopPlace(); });
   addEventListener('resize', () => { if (CV.pop) cvPopPlace(); });
   // Namensfelder: Tabelle und Vorschau erst nach der Eingabe neu zeichnen

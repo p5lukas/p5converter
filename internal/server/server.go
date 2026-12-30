@@ -3,12 +3,9 @@ package server
 
 import (
 	"bytes"
-	"context"
 	_ "embed"
 	"encoding/json"
-	"errors"
 	"io/fs"
-	"net"
 	"net/http"
 	"net/url"
 	"os"
@@ -28,7 +25,6 @@ import (
 	"github.com/p5lukas/p5converter/internal/hw"
 	"github.com/p5lukas/p5converter/internal/jobs"
 	"github.com/p5lukas/p5converter/internal/logs"
-	"github.com/p5lukas/p5converter/internal/rename"
 	"github.com/p5lukas/p5converter/internal/stats"
 	"github.com/p5lukas/p5converter/internal/version"
 	"github.com/p5lukas/p5converter/web"
@@ -51,10 +47,13 @@ type Server struct {
 	ShowWindow  func()   // set in the Windows app: a second start asks the running one to show its window
 	uiOnce      sync.Once
 	enc         map[string]bool
+	flt         map[string]bool // filters of the ffmpeg build (crop, nlmeans, zscale …); empty = could not be asked
 	ffver       string
 	lib         libraryScans
-	libCache    *libCache // Merker des Ordner-Scans
-	clips       clipStore // Probeclips (Vergleich von Einstellungen an einem kurzen Ausschnitt)
+	libCache    *libCache  // Merker des Ordner-Scans
+	clips       clipStore  // Probeclips (Vergleich von Einstellungen an einem kurzen Ausschnitt)
+	bench       benchStore // Encoder-Schnelltest (Einstellungen → Hardware)
+	loss        lossStore  // „Verlustfrei prüfen“ (Audio)
 }
 
 func New(build version.Info, t ffmpeg.Tools, roots []string, concurrency int, configDir string) *Server {
@@ -64,6 +63,7 @@ func New(build version.Info, t ffmpeg.Tools, roots []string, concurrency int, co
 	s.Stats = stats.Open(statsDir(s.Settings, configDir))
 	s.Jobs.OnDone = s.Stats.Add
 	s.History = history.Open(configDir, s.Settings.Persistent())
+	s.backfillStats()
 	s.Jobs.OnFinish = func(j jobs.Job) { s.History.Add(historyEntry(j)) }
 	json.Unmarshal(newsJSON, &s.newsEntries)
 	s.news = openNews(configDir, s.Settings.Persistent(), s.newsEntries, build.Base)
@@ -81,8 +81,11 @@ func New(build version.Info, t ffmpeg.Tools, roots []string, concurrency int, co
 	s.libCache = openLibCache("")
 	if s.Settings.Persistent() {
 		s.libCache = openLibCache(filepath.Join(configDir, "library-cache.json"))
+		s.bench.file = filepath.Join(configDir, "bench.json")
+		s.bench.load()
 	}
 	s.enc = t.Encoders()
+	s.flt = t.Filters()
 	s.ffver = t.Version()
 	go func() {
 		// P5_TEST_HW_DELAY (Millisekunden) verzögert die Erkennung künstlich – nur für Tests (die Oberfläche muss auch dann starten,
@@ -112,44 +115,6 @@ func mediaKind(name string) string {
 	return ""
 }
 
-func (s *Server) allowed(p string) bool {
-	if len(s.Roots) == 0 {
-		return true
-	}
-	p = filepath.Clean(p)
-	for _, r := range s.Roots {
-		r = filepath.Clean(r)
-		if p == r || strings.HasPrefix(p, r+string(filepath.Separator)) {
-			return true
-		}
-	}
-	return false
-}
-
-// rootOf liefert den Quellordner (Wurzel), unter dem p liegt; ohne Wurzeln (Desktop-App) oder außerhalb: "".
-func (s *Server) rootOf(p string) string {
-	p = filepath.Clean(p)
-	best := ""
-	for _, r := range s.Roots {
-		r = filepath.Clean(r)
-		if (p == r || strings.HasPrefix(p, r+string(filepath.Separator))) && len(r) > len(best) {
-			best = r
-		}
-	}
-	return best
-}
-
-// relFrom: Pfad des Ziels bei „Struktur beibehalten“, ab dem Quellordner (Wurzel) gerechnet; ohne Wurzel ab dem Elternordner der gewählten Auswahl.
-func (s *Server) relFrom(fp, picked string) string {
-	if root := s.rootOf(fp); root != "" {
-		if rel, err := filepath.Rel(root, fp); err == nil {
-			return filepath.ToSlash(rel)
-		}
-	}
-	rel, _ := filepath.Rel(filepath.Dir(picked), fp)
-	return filepath.ToSlash(rel)
-}
-
 func (s *Server) Handler() http.Handler {
 	mux := http.NewServeMux()
 	sub, _ := fs.Sub(web.FS, ".")
@@ -164,6 +129,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /api/news", s.newsGet)
 	mux.HandleFunc("POST /api/news/seen", s.newsSeen)
 	mux.HandleFunc("POST /api/stats/reset", s.statsReset)
+	mux.HandleFunc("GET /api/stats/history", s.statsHistory)
 	mux.HandleFunc("GET /api/history", s.historyList)
 	mux.HandleFunc("GET /api/history.csv", s.historyCSV)
 	mux.HandleFunc("POST /api/history/clear", s.historyClear)
@@ -184,6 +150,9 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /api/clip/{id}/cancel", s.clipCancel)
 	mux.HandleFunc("GET /api/clip/{id}/img/{name}", s.clipImage)
 	mux.HandleFunc("POST /api/jobs", s.submit)
+	mux.HandleFunc("POST /api/plan", s.plan)
+	mux.HandleFunc("POST /api/prefilter", s.prefilterAnalyze)
+	mux.HandleFunc("POST /api/prefilter/preview", s.prefilterPreview)
 	mux.HandleFunc("GET /api/state", s.state)
 	mux.HandleFunc("POST /api/rename/preview", s.renamePreview)
 	mux.HandleFunc("GET /api/logs", s.logFiles)
@@ -232,6 +201,31 @@ func (s *Server) Handler() http.Handler {
 		default:
 			httpErr(w, 400, "action muss resume oder discard sein")
 		}
+	})
+	mux.HandleFunc("POST /api/lossless/start", s.lossStart)
+	mux.HandleFunc("GET /api/lossless/{id}", s.lossGet)
+	mux.HandleFunc("GET /api/lossless/{id}/{n}", s.lossDetail)
+	mux.HandleFunc("POST /api/lossless/{id}/cancel", s.lossCancel)
+	mux.HandleFunc("POST /api/bench/start", s.benchStart)
+	mux.HandleFunc("GET /api/bench/last", s.benchLast)
+	mux.HandleFunc("GET /api/bench/{id}", s.benchGet)
+	mux.HandleFunc("POST /api/bench/{id}/cancel", s.benchCancel)
+	mux.HandleFunc("POST /api/batches/{id}/cancel", func(w http.ResponseWriter, r *http.Request) {
+		writeJSON(w, map[string]int{"n": s.Jobs.CancelBatch(r.PathValue("id"))})
+	})
+	mux.HandleFunc("POST /api/batches/{id}/move", func(w http.ResponseWriter, r *http.Request) {
+		var b struct{ How string }
+		json.NewDecoder(http.MaxBytesReader(w, r.Body, 4096)).Decode(&b)
+		if !s.Jobs.MoveBatch(r.PathValue("id"), b.How) {
+			httpErr(w, 409, "Das Album lässt sich so nicht verschieben")
+			return
+		}
+		writeJSON(w, map[string]bool{"ok": true})
+	})
+	mux.HandleFunc("POST /api/batches/{id}/hold", func(w http.ResponseWriter, r *http.Request) {
+		var b struct{ On bool }
+		json.NewDecoder(http.MaxBytesReader(w, r.Body, 4096)).Decode(&b)
+		writeJSON(w, map[string]int{"n": s.Jobs.HoldBatch(r.PathValue("id"), b.On)})
 	})
 	mux.HandleFunc("POST /api/jobs/cancel-all", func(w http.ResponseWriter, r *http.Request) {
 		var b struct{ Kind string }
@@ -293,28 +287,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /api/auth/setup", s.authSetup)
 	mux.HandleFunc("POST /api/auth/change", s.authChange)
 	mux.HandleFunc("POST /api/auth/disable", s.authDisable)
-	return csrfGuard(s.authGuard(mux))
-}
-
-// csrfGuard blocks cross-site requests: state-changing calls must be JSON (forces a CORS
-// preflight we never answer) and, if an Origin header is present, must come from this host.
-func csrfGuard(next http.Handler) http.Handler {
-	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.Method != http.MethodGet && r.Method != http.MethodHead {
-			if !strings.HasPrefix(r.Header.Get("Content-Type"), "application/json") {
-				httpErr(w, 415, "Content-Type application/json erforderlich")
-				return
-			}
-		}
-		if o := r.Header.Get("Origin"); o != "" {
-			u, err := url.Parse(o)
-			if err != nil || u.Host != r.Host {
-				httpErr(w, 403, "Cross-Origin-Anfrage abgelehnt")
-				return
-			}
-		}
-		next.ServeHTTP(w, r)
-	})
+	return securityHeaders(csrfGuard(s.authGuard(mux)))
 }
 
 //go:embed news.json
@@ -373,220 +346,11 @@ func (s *Server) info(w http.ResponseWriter, r *http.Request) {
 	}
 	writeJSON(w, map[string]any{
 		"version": s.Build.Version, "build": s.Build, "ffmpeg": s.ffver, "os": runtime.GOOS, "roots": s.Roots, "home": home,
-		"encoders": enc, "hw": s.Det.Result(), "concurrency": s.concurrencies(), "canQuit": s.Quit != nil,
+		"encoders": enc, "enhance": s.enhanceAvail(), "fine": fineInfo(), "hw": s.Det.Result(), "concurrency": s.concurrencies(), "canQuit": s.Quit != nil,
 		"config": map[string]any{"persistent": s.Settings.Persistent(), "dir": s.Settings.Dir()}, "authEnabled": s.Auth.Enabled(),
 	})
 }
 
-type fsEntry struct {
-	Name  string `json:"name"`
-	Dir   bool   `json:"dir"`
-	Size  int64  `json:"size,omitempty"`
-	Media string `json:"media,omitempty"`
-}
-
-func (s *Server) browse(w http.ResponseWriter, r *http.Request) {
-	p := r.URL.Query().Get("path")
-	if p == "" {
-		if len(s.Roots) > 0 {
-			var es []fsEntry
-			for _, root := range s.Roots {
-				es = append(es, fsEntry{Name: root, Dir: true})
-			}
-			writeJSON(w, map[string]any{"path": "", "parent": "", "entries": es, "roots": true})
-			return
-		}
-		p, _ = os.UserHomeDir()
-	}
-	p = filepath.Clean(p)
-	if !s.allowed(p) {
-		httpErr(w, 403, "Pfad nicht erlaubt")
-		return
-	}
-	ents, err := os.ReadDir(p)
-	if err != nil {
-		httpErr(w, 400, err.Error())
-		return
-	}
-	var out []fsEntry
-	for _, e := range ents {
-		if strings.HasPrefix(e.Name(), ".") {
-			continue
-		}
-		isDir := e.IsDir()
-		if e.Type()&os.ModeSymlink != 0 {
-			if st, err := os.Stat(filepath.Join(p, e.Name())); err == nil {
-				isDir = st.IsDir()
-			}
-		}
-		if isDir {
-			out = append(out, fsEntry{Name: e.Name(), Dir: true})
-		} else if k := mediaKind(e.Name()); k != "" {
-			var size int64
-			if inf, err := e.Info(); err == nil {
-				size = inf.Size()
-			}
-			out = append(out, fsEntry{Name: e.Name(), Size: size, Media: k})
-		}
-	}
-	sort.Slice(out, func(i, j int) bool {
-		if out[i].Dir != out[j].Dir {
-			return out[i].Dir
-		}
-		return strings.ToLower(out[i].Name) < strings.ToLower(out[j].Name)
-	})
-	parent := filepath.Dir(p)
-	if parent == p || !s.allowed(parent) {
-		parent = ""
-	}
-	resp := map[string]any{"path": p, "parent": parent, "entries": out}
-	if runtime.GOOS == "windows" {
-		var drives []string
-		for c := 'A'; c <= 'Z'; c++ {
-			d := string(c) + `:\`
-			if _, err := os.Stat(d); err == nil {
-				drives = append(drives, d)
-			}
-		}
-		resp["drives"] = drives
-	}
-	writeJSON(w, resp)
-}
-
-type scanFile struct {
-	Path string `json:"path"`
-	Rel  string `json:"rel"`
-	Size int64  `json:"size"`
-}
-
-func (s *Server) scan(w http.ResponseWriter, r *http.Request) {
-	var b struct {
-		Paths []string `json:"paths"`
-		Kind  string   `json:"kind"`
-	}
-	if json.NewDecoder(r.Body).Decode(&b) != nil {
-		httpErr(w, 400, "bad json")
-		return
-	}
-	var files []scanFile
-	for _, p := range b.Paths {
-		p = filepath.Clean(p)
-		if !s.allowed(p) {
-			httpErr(w, 403, "Pfad nicht erlaubt: "+p)
-			return
-		}
-		st, err := os.Stat(p)
-		if err != nil {
-			continue
-		}
-		if !st.IsDir() {
-			files = append(files, scanFile{p, s.relFrom(p, p), st.Size()})
-			continue
-		}
-		filepath.WalkDir(p, func(fp string, d fs.DirEntry, err error) error {
-			if err != nil || len(files) > 20000 {
-				return nil
-			}
-			if d.IsDir() {
-				if strings.HasPrefix(d.Name(), ".") && fp != p {
-					return filepath.SkipDir
-				}
-				return nil
-			}
-			if k := mediaKind(d.Name()); k == b.Kind || (b.Kind == "media" && k != "") {
-				var size int64
-				if inf, err := d.Info(); err == nil {
-					size = inf.Size()
-				}
-				files = append(files, scanFile{fp, s.relFrom(fp, p), size})
-			}
-			return nil
-		})
-	}
-	sort.Slice(files, func(i, j int) bool { return files[i].Rel < files[j].Rel })
-	writeJSON(w, map[string]any{"files": files})
-}
-
-func (s *Server) probe(w http.ResponseWriter, r *http.Request) {
-	p := filepath.Clean(r.URL.Query().Get("path"))
-	if !s.allowed(p) {
-		httpErr(w, 403, "Pfad nicht erlaubt")
-		return
-	}
-	ctx, cancel := context.WithTimeout(r.Context(), 30*time.Second)
-	defer cancel()
-	info, err := s.Tools.Probe(ctx, p)
-	if err != nil {
-		httpErr(w, 400, err.Error())
-		return
-	}
-	writeJSON(w, info)
-}
-
-func (s *Server) submit(w http.ResponseWriter, r *http.Request) {
-	var req jobs.Request
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-		httpErr(w, 400, err.Error())
-		return
-	}
-	if req.Kind != "audio" && req.Kind != "video" {
-		httpErr(w, 400, "kind muss audio oder video sein")
-		return
-	}
-	if len(req.Items) == 0 {
-		httpErr(w, 400, "keine Dateien")
-		return
-	}
-	if err := rename.Validate(req.Output.Replace); err != nil {
-		httpErr(w, 400, err.Error())
-		return
-	}
-	if req.Output.Dir != "" {
-		req.Output.Dir = filepath.Clean(req.Output.Dir)
-		if !s.allowed(req.Output.Dir) {
-			httpErr(w, 403, "Zielordner nicht erlaubt")
-			return
-		}
-	}
-	for i := range req.Items {
-		req.Items[i].Path = filepath.Clean(req.Items[i].Path)
-		if !s.allowed(req.Items[i].Path) {
-			httpErr(w, 403, "Pfad nicht erlaubt: "+req.Items[i].Path)
-			return
-		}
-		if req.Output.Dir == "" && len(s.Roots) > 0 && !s.allowed(filepath.Dir(req.Items[i].Path)) {
-			httpErr(w, 403, "Zielordner nicht erlaubt")
-			return
-		}
-	}
-	// refuse hardware backends that detection did not confirm (no silent software fallback)
-	if req.Kind == "video" && req.Video.Codec != "copy" && req.Video.Backend != "" && req.Video.Backend != "cpu" {
-		res := s.Det.Result()
-		if !res.Done {
-			httpErr(w, 409, "Die Hardware-Erkennung läuft noch – bitte ein paar Sekunden warten und erneut starten.")
-			return
-		}
-		ok := false
-		for _, b := range res.Backends {
-			if b.ID == req.Video.Backend && b.Codecs[req.Video.Codec] {
-				ok = true
-				if req.Video.Backend == "vaapi" && req.Video.VaapiDevice == "" {
-					req.Video.VaapiDevice = b.Device
-				}
-				useDetected(&req.Video, b)
-			}
-		}
-		if !ok {
-			httpErr(w, 400, "Hardware-Encoder "+build.EncoderName(req.Video.Backend, req.Video.Codec)+" wurde nicht erkannt/funktioniert nicht. Unter „Hardware“ neu erkennen oder CPU wählen.")
-			return
-		}
-	}
-	ids := s.Jobs.Submit(&req)
-	logs.Get("jobs").Infof("%d %s-Auftrag(e) eingereiht (%s)", len(ids), req.Kind, describeRequest(&req))
-	writeJSON(w, map[string]any{"ids": ids})
-}
-
-// statsDir: totals are only kept on disk when the config folder is writable.
 func statsDir(c *config.Store, dir string) string {
 	if c.Persistent() {
 		return dir
@@ -607,216 +371,11 @@ func (s *Server) state(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
-// ---------------------------------------------------------------- settings ---
-
-func (s *Server) getSettings(w http.ResponseWriter, r *http.Request) {
-	writeJSON(w, map[string]any{"settings": s.Settings.Get(), "persistent": s.Settings.Persistent(), "dir": s.Settings.Dir()})
-}
-
-func (s *Server) putSettings(w http.ResponseWriter, r *http.Request) {
-	var in config.Settings
-	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 1<<20)).Decode(&in); err != nil {
-		httpErr(w, 400, "Ungültige Einstellungen")
-		return
-	}
-	out, err := s.Settings.Put(in)
-	if err != nil {
-		httpErr(w, 400, err.Error())
-		return
-	}
-	if out.Concurrency > 0 {
-		s.Jobs.SetConcurrency("video", out.Concurrency)
-	}
-	if out.ConcurrencyAudio > 0 {
-		s.Jobs.SetConcurrency("audio", out.ConcurrencyAudio)
-	}
-	logs.Get("settings").Infof("Einstellungen gespeichert")
-	writeJSON(w, map[string]any{"settings": out, "persistent": s.Settings.Persistent()})
-}
-
-// -------------------------------------------------------------------- auth ---
-
-func (s *Server) sessionToken(r *http.Request) string {
-	if c, err := r.Cookie(auth.CookieName()); err == nil {
-		return c.Value
-	}
-	return ""
-}
-
-// authGuard protects the API when the login is on. The static page, the manifest and the login calls stay public.
-func (s *Server) authGuard(next http.Handler) http.Handler {
-	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		p := r.URL.Path
-		public := !strings.HasPrefix(p, "/api/") || p == "/api/auth/state" || p == "/api/auth/login" ||
-			p == "/api/auth/setup" || p == "/api/auth/logout"
-		if !public && s.Auth.Enabled() && !s.Auth.Valid(s.sessionToken(r)) {
-			w.Header().Set("Content-Type", "application/json")
-			w.WriteHeader(http.StatusUnauthorized)
-			json.NewEncoder(w).Encode(map[string]any{"error": "Anmeldung erforderlich", "login": true})
-			return
-		}
-		next.ServeHTTP(w, r)
-	})
-}
-
-func (s *Server) authStateOf(r *http.Request) map[string]any {
-	return s.authStateTok(s.sessionToken(r))
-}
-
-func (s *Server) authStateTok(token string) map[string]any {
-	enabled := s.Auth.Enabled()
-	ok := !enabled || s.Auth.Valid(token)
-	st := map[string]any{"enabled": enabled, "authenticated": ok, "fun": s.Auth.Fun(), "persistent": s.Settings.Persistent()}
-	if enabled && ok {
-		st["user"] = s.Auth.User()
-	}
-	return st
-}
-
-func (s *Server) authState(w http.ResponseWriter, r *http.Request) { writeJSON(w, s.authStateOf(r)) }
-
-func clientIP(r *http.Request) string {
-	h, _, err := net.SplitHostPort(r.RemoteAddr)
-	if err != nil {
-		return r.RemoteAddr
-	}
-	return h
-}
-
-func setSessionCookie(w http.ResponseWriter, r *http.Request, token string, maxAge int, remember bool) {
-	c := &http.Cookie{Name: auth.CookieName(), Value: token, Path: "/", HttpOnly: true, SameSite: http.SameSiteLaxMode,
-		Secure: r.TLS != nil || r.Header.Get("X-Forwarded-Proto") == "https"}
-	if remember {
-		c.MaxAge = maxAge
-	}
-	http.SetCookie(w, c)
-}
-
-func (s *Server) authLogin(w http.ResponseWriter, r *http.Request) {
-	var b struct {
-		Username string `json:"username"`
-		Password string `json:"password"`
-		Remember bool   `json:"remember"`
-	}
-	if json.NewDecoder(http.MaxBytesReader(w, r.Body, 1<<16)).Decode(&b) != nil {
-		httpErr(w, 400, "Ungültige Anfrage")
-		return
-	}
-	tok, life, err := s.Auth.Login(b.Username, b.Password, clientIP(r), b.Remember)
-	if err != nil {
-		var be *auth.BlockedError
-		if errors.As(err, &be) {
-			logs.Get("auth").Warnf("Anmeldung gesperrt für %s (zu viele Fehlversuche, %d s)", clientIP(r), int(be.Wait.Seconds())+1)
-		} else if !errors.Is(err, auth.ErrNotEnabled) {
-			logs.Get("auth").Warnf("Anmeldung fehlgeschlagen für Benutzer %q von %s", b.Username, clientIP(r))
-		}
-		switch {
-		case errors.As(err, &be):
-			w.Header().Set("Retry-After", strconv.Itoa(int(be.Wait.Seconds())+1))
-			httpErr(w, 429, err.Error())
-		case errors.Is(err, auth.ErrNotEnabled):
-			httpErr(w, 400, err.Error())
-		default:
-			httpErr(w, 401, err.Error())
-		}
-		return
-	}
-	logs.Get("auth").Infof("Angemeldet: %q von %s", b.Username, clientIP(r))
-	setSessionCookie(w, r, tok, life, b.Remember)
-	writeJSON(w, map[string]any{"ok": true, "state": map[string]any{"enabled": true, "authenticated": true, "user": s.Auth.User(), "fun": s.Auth.Fun()}})
-}
-
-func (s *Server) authLogout(w http.ResponseWriter, r *http.Request) {
-	if t := s.sessionToken(r); t != "" {
-		s.Auth.Logout(t)
-	}
-	http.SetCookie(w, &http.Cookie{Name: auth.CookieName(), Value: "", Path: "/", MaxAge: -1, HttpOnly: true, SameSite: http.SameSiteLaxMode})
-	writeJSON(w, map[string]bool{"ok": true})
-}
-
-func (s *Server) authSetup(w http.ResponseWriter, r *http.Request) {
-	var b struct{ Username, Password string }
-	if json.NewDecoder(http.MaxBytesReader(w, r.Body, 1<<16)).Decode(&b) != nil {
-		httpErr(w, 400, "Ungültige Anfrage")
-		return
-	}
-	if err := s.Auth.Setup(b.Username, b.Password); err != nil {
-		httpErr(w, 400, err.Error())
-		return
-	}
-	logs.Get("auth").Infof("Anmeldung eingeschaltet (Benutzer %q)", b.Username)
-	// log the person in right away, otherwise they would lock themselves out of the page they are on
-	tok := ""
-	if t, life, err := s.Auth.Login(b.Username, b.Password, clientIP(r), false); err == nil {
-		tok = t
-		setSessionCookie(w, r, tok, life, false)
-	}
-	writeJSON(w, s.authStateTok(tok))
-}
-
-func (s *Server) authChange(w http.ResponseWriter, r *http.Request) {
-	var b struct {
-		Current     string `json:"current"`
-		Username    string `json:"username"`
-		NewPassword string `json:"newPassword"`
-		Fun         *bool  `json:"fun"`
-	}
-	if json.NewDecoder(http.MaxBytesReader(w, r.Body, 1<<16)).Decode(&b) != nil {
-		httpErr(w, 400, "Ungültige Anfrage")
-		return
-	}
-	if b.Fun != nil && b.Current == "" && b.Username == "" && b.NewPassword == "" { // the fun switch needs no password
-		if err := s.Auth.SetFun(*b.Fun); err != nil {
-			httpErr(w, 400, err.Error())
-			return
-		}
-		writeJSON(w, s.authStateOf(r))
-		return
-	}
-	if err := s.Auth.Change(b.Current, b.Username, b.NewPassword); err != nil {
-		logs.Get("auth").Warnf("Zugangsdaten ändern abgelehnt: %v", err)
-		httpErr(w, 400, err.Error())
-		return
-	}
-	logs.Get("auth").Infof("Zugangsdaten geändert, alle Sitzungen beendet")
-	// all sessions ended: sign this browser in again with the new data
-	user := b.Username
-	if strings.TrimSpace(user) == "" {
-		user = s.Auth.User()
-	}
-	pw := b.NewPassword
-	if pw == "" {
-		pw = b.Current
-	}
-	tok := ""
-	if t, life, err := s.Auth.Login(user, pw, clientIP(r), false); err == nil {
-		tok = t
-		setSessionCookie(w, r, tok, life, false)
-	}
-	writeJSON(w, s.authStateTok(tok))
-}
-
-func (s *Server) authDisable(w http.ResponseWriter, r *http.Request) {
-	var b struct{ Password string }
-	if json.NewDecoder(http.MaxBytesReader(w, r.Body, 1<<16)).Decode(&b) != nil {
-		httpErr(w, 400, "Ungültige Anfrage")
-		return
-	}
-	if err := s.Auth.Disable(b.Password); err != nil {
-		logs.Get("auth").Warnf("Anmeldung ausschalten abgelehnt: %v", err)
-		httpErr(w, 400, err.Error())
-		return
-	}
-	logs.Get("auth").Infof("Anmeldung ausgeschaltet")
-	http.SetCookie(w, &http.Cookie{Name: auth.CookieName(), Value: "", Path: "/", MaxAge: -1, HttpOnly: true, SameSite: http.SameSiteLaxMode})
-	writeJSON(w, s.authStateOf(r))
-}
-
-// useDetected übernimmt aus der Hardware-Erkennung, was ein Auftrag braucht: die Geräteoptionen des Encoders (z. B. Quick Sync über ein VAAPI-Gerät) und
-// für Quick Sync (Windows) den beim Test gefundenen Lese-Adapter; klappt dort kein Weg zum Hardware-Lesen, liest gleich die CPU (statt zweier Fehlversuche je Datei).
 func useDetected(v *build.VideoOpts, b hw.Backend) {
 	v.HWInit = b.Init
 	if b.ID == "qsv" {
+		v.GPUFilters = b.VPP
+		v.QsvTune = b.QsvTune[v.Codec]
 		if b.DecodeTested && !b.DecodeOK {
 			v.HWDecode = false
 		} else {
@@ -868,7 +427,7 @@ func (s *Server) statsReset(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, `{"error":"Art fehlt (audio oder video)"}`, 400)
 		return
 	}
-	s.Stats.Reset(body.Kind)
+	s.Stats.Reset(body.Kind) // setzt auch die Monatssummen dieser Art zurück
 	logs.Get("app").Infof("Statistik „Gewonnener Platz“ zurückgesetzt (%s)", body.Kind)
 	writeJSON(w, map[string]any{"ok": true, "saved": s.Stats.Get()})
 }

@@ -15,6 +15,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/p5lukas/p5converter/internal/build"
 	"github.com/p5lukas/p5converter/internal/ffmpeg"
 )
 
@@ -38,6 +39,10 @@ type Backend struct {
 	DecodeOK      bool     `json:"decodeOk,omitempty"`
 	DecodeInit    []string `json:"decodeInit,omitempty"`
 	DecodeVariant string   `json:"decodeVariant,omitempty"`
+	// VPP: the Quick Sync filters (vpp_qsv) that worked in a real test run: crop, deint, denoise. QsvTune: per codec, the encoder
+	// options of the quality pack the driver accepted (see build.QsvTuneNames). Empty = not confirmed, nothing is used then.
+	VPP     []string            `json:"vpp,omitempty"`
+	QsvTune map[string][]string `json:"qsvTune,omitempty"`
 }
 
 // DiagLine is one raw test result, shown in the "Diagnose" section of the UI.
@@ -306,6 +311,11 @@ func (d *Detector) Detect() {
 		}(j)
 	}
 	wg.Wait()
+	for _, b := range backs {
+		if b.ID == "qsv" && (b.Codecs["h264"] || b.Codecs["hevc"]) {
+			d.probeQSVExtras(b, enc, addDiag)
+		}
+	}
 
 	res := Result{Done: true, GPUs: gpus, Devices: nodes, TookMs: time.Since(start).Milliseconds(), Vainfo: collectVainfo(nodes)}
 	res.Backends = append(res.Backends, cpu)
@@ -537,4 +547,91 @@ func friendly(m string) string {
 		m = m[:200] + "…"
 	}
 	return m
+}
+
+// vppProbes are the vpp_qsv filters the program may use on the GPU, with the options that are tried for each.
+var vppProbes = []struct{ Name, Opts string }{
+	{"crop", "cw=320:ch=180:cx=0:cy=0"},
+	{"deint", "deinterlace=2"},
+	{"denoise", "denoise=20"},
+}
+
+// probeQSVExtras tries, with the real driver, the Quick Sync filters (decoded frames through vpp_qsv, exactly like a conversion) and the
+// options of the quality pack. Only what worked is offered later; a failed or skipped test means "use the CPU / leave it out".
+func (d *Detector) probeQSVExtras(b *Backend, enc map[string]bool, addDiag func(DiagLine)) {
+	// encoder options: software frames in, one codec at a time
+	for _, codec := range []string{"hevc", "h264"} {
+		if !b.Codecs[codec] {
+			continue
+		}
+		encName := encNames["qsv"][codec]
+		var okOpts []string
+		args := map[string][]string{}
+		for _, o := range build.QsvTuneProbe() {
+			args[o.Name] = o.Args
+			ok, msg := d.testEncoder(encName, b.Init, o.Args)
+			addDiag(DiagLine{"qsv", codec, false, "Option " + o.Name, ok, msg})
+			if ok {
+				okOpts = append(okOpts, o.Name)
+			}
+		}
+		// all together must work as well: drop options from the end until they do
+		for len(okOpts) > 0 {
+			var all []string
+			for _, n := range okOpts {
+				all = append(all, args[n]...)
+			}
+			ok, msg := d.testEncoder(encName, b.Init, all)
+			addDiag(DiagLine{"qsv", codec, false, "Paket zusammen (" + strings.Join(okOpts, ", ") + ")", ok, msg})
+			if ok {
+				break
+			}
+			okOpts = okOpts[:len(okOpts)-1]
+		}
+		if len(okOpts) > 0 {
+			if b.QsvTune == nil {
+				b.QsvTune = map[string][]string{}
+			}
+			b.QsvTune[codec] = okOpts
+		}
+	}
+	// filters on the GPU: needs a short sample made with libx264
+	if !enc["libx264"] {
+		return
+	}
+	dir, err := os.MkdirTemp("", "p5c-hw")
+	if err != nil {
+		return
+	}
+	defer os.RemoveAll(dir)
+	sample := filepath.Join(dir, "probe.mkv")
+	if ok, _ := d.run(20*time.Second, "-hide_banner", "-v", "error", "-nostdin", "-f", "lavfi", "-i", "color=c=gray:s=640x360:r=25:d=1",
+		"-c:v", "libx264", "-pix_fmt", "yuv420p", "-y", sample); !ok {
+		return
+	}
+	init := b.Init
+	if b.DecodeOK && len(b.DecodeInit) > 0 {
+		init = b.DecodeInit
+	}
+	enc264 := "h264_qsv"
+	if !b.Codecs["h264"] {
+		enc264 = "hevc_qsv"
+	}
+	for _, v := range vppProbes {
+		ok, msg := d.run(20*time.Second, append(append([]string{"-hide_banner", "-v", "error", "-nostdin"}, qsvDecodeArgs(init)...),
+			"-i", sample, "-vf", "vpp_qsv="+v.Opts, "-frames:v", "5", "-c:v", enc264, "-f", "null", "-")...)
+		addDiag(DiagLine{"qsv", "Filter", false, "vpp_qsv " + v.Name, ok, msg})
+		if ok {
+			b.VPP = append(b.VPP, v.Name)
+		}
+	}
+}
+
+// testEncoder runs a short Quick Sync encode (software frames) with extra encoder options.
+func (d *Detector) testEncoder(encoder string, init, extra []string) (bool, string) {
+	args := append([]string{"-hide_banner", "-v", "error", "-nostdin"}, init...)
+	args = append(args, "-f", "lavfi", "-i", "color=c=gray:s=640x360:r=25:d=1", "-vf", "format=nv12", "-frames:v", "12", "-c:v", encoder)
+	args = append(args, extra...)
+	args = append(args, "-f", "null", "-")
+	return d.run(20*time.Second, args...)
 }

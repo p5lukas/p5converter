@@ -1,5 +1,236 @@
 # Änderungen
 
+## 0.6.0 – 2026-12-30
+<!-- zusammenfassung -->
+
+Sprung der mittleren Stelle: Diese Version fasst alles seit 0.5.0 zusammen (0.5.1 bis 0.5.14). Die Einzelheiten stehen in den Abschnitten darunter.
+
+**Bild verbessern (neu, Video)**
+- Eine eigene Karte auf der Konvertieren-Seite: schwarze Ränder entfernen, Zeilensprung/Telecine beheben, Rauschen mindern, Verläufe glätten, HDR → SDR und ein x265-Feintuning für Realfilm oder Anime. Das Programm untersucht jede Datei und ändert nur, was nötig ist. Zu jeder Zeile gibt es eine Erklärung mit Beispielbild, eine Vorschau an deiner Datei und den Probeclip.
+
+**Quick Sync als Hauptweg**
+- Ränder, Zeilensprung und leichtes/mittleres Entrauschen laufen mit Quick Sync (`vpp_qsv`) in der Grafikeinheit; die Hardware-Erkennung bestätigt jeden Filter mit dem echten Treiber. Dazu das **Quick-Sync-Qualitätspaket** (mehr B-Bilder, Vorausschau und mehr), im Probeclip „mit/ohne“ vergleichbar.
+
+**Alles transparent**
+- Vor dem Start zeigt die Zeile **„Ablauf“**, was auf der CPU und was in der Hardware läuft, mit Grund; die Startleiste nennt CPU-Schritte. Am Auftrag und im Verlauf stehen jeder **Rückfall** (mit ffmpeg-Meldung) und der tatsächliche Ablauf.
+
+**Weitere Neuerungen seit 0.5.0**
+- **Musik als Album:** ein Auftrag mit Gesamtbalken und einem Verlaufseintrag für alle Lieder eines Starts.
+- **Verlustfrei prüfen** (Audio) mit Spektrogrammen, **Encoder-Schnelltest**, **Gewonnener Platz je Monat**, **Ordner prüfen** komplett neu gestaltet.
+- **Name & Ziel** einfacher: eine Frage mit drei Wegen (neben dem Original, anderer Ordner, Original ersetzen); „Zieldatei überschreiben“ entfällt.
+- Sicherheit, Stabilität und innere Aufräumarbeiten (0.5.1 bis 0.5.9).
+- README mit neuen Bildern (Startseite, Konvertieren, Bild verbessern, Verlauf, Handy); `tools/make-screenshots.js` erzeugt sie neu.
+
+**Nicht geprüft (nur auf deinen Geräten möglich):** Quick Sync und die `vpp_qsv`-Filter auf echter Hardware, Safari/iOS-Web-App, Windows-App, echtes Filmmaterial (Rauschen, HDR, Zeilensprung).
+
+## 0.5.14 – 2026-12-29
+
+**Geändert: „Name & Ziel“ ist eine Frage statt drei**
+- Statt „Speichern“, „Original“ und „Wenn die Datei schon da ist“ gibt es **eine Wahl mit drei Wegen**: **Neben dem Original** (Original bleibt; ist der Name vergeben, wird „(2)“ angehängt), **In einem anderen Ordner** (Original bleibt; hier Zielordner und Struktur) und **Original ersetzen** (nach bestandener Prüfung; keine Ordnerwahl, kein Namenszusatz, deutliche Warnung). Gilt für Video und Ton.
+- „Weitere Optionen“ entfällt. Übrig bleibt das Häkchen **„Schon umgewandelte überspringen“**. **„Zieldatei überschreiben“ ist in der Oberfläche nicht mehr wählbar.**
+- **Alte Voreinstellungen** und gespeicherte Werte werden weiter richtig gelesen: „eigener Ordner“ mit „Original löschen“ ergibt nur noch „anderer Ordner“ (das Original bleibt), „überschreiben“ wird zu „nummerieren“. In beiden Fällen steht ein Hinweis in der Karte.
+- Neuer Info-Text (i) erklärt die drei Wege; Zusammenfassung und Start-Warnungen angepasst.
+
+**Tests**
+- Neu: `tools/ui-check-dest.js` (alle fünf Ansichten, Video und Ton: Wege, Ordner, Ersetzen, Überspringen, alter Stand, gesendeter Auftrag). Angepasst: convert, tracks, forced, verify, ui-check.
+- **Nicht geprüft:** Safari/iOS-Web-App, Windows-App.
+
+## 0.5.13 – 2026-12-27
+
+**Neu: Quick Sync als Hauptweg für „Bild verbessern“**
+- **Filter in der Grafikeinheit:** Mit Quick Sync und „Grafikkarte auch zum Lesen nutzen“ laufen **Schwarze Ränder entfernen**, **Zeilensprung beheben** (Quick-Sync-Entzeilen, „advanced“) und **leichtes/mittleres Rauschen mindern** über `vpp_qsv` in der GPU-Kette. Das Bild bleibt auf der GPU, das Tempo bleibt nah an Quick Sync ohne Filter. Nur Telecine-Rückrechnung, Verläufe glätten, starkes Entrauschen und HDR → SDR brauchen weiter die CPU. Braucht auch nur ein Schritt die CPU, rechnen alle Filter dort (das Bild muss dafür zurückgeholt werden).
+- **Bestätigt, nicht geraten:** Beim Erkennen der Hardware probiert das Programm jeden Quick-Sync-Filter und jede Option des Qualitätspakets einzeln mit dem echten Treiber aus (Diagnose unter Einstellungen → Hardware). Angeboten und benutzt wird nur, was lief; sonst übernimmt die CPU, mit Grund.
+- **Quick-Sync-Qualitätspaket** (Karte „Bild verbessern“, bei Quick Sync mit H.264/H.265 statt des x265-Feintunings): mehr B-Bilder und Referenzbilder, adaptive Bildtypen, erweiterte Bitratenregelung und Vorausschau; bei „Langsam“ das Preset `veryslow`. Ehrlich beschrieben: nicht die Wirkung der x265-Werte. Der **Probeclip** vergleicht „mit/ohne Qualitätspaket“ an deiner Datei; „Diese nehmen“ übernimmt es. Speicherbar in Voreinstellungen.
+
+**Neu: alles bleibt transparent**
+- **Vorab:** Die neue Zeile **„Ablauf“** in der Video-Karte zeigt vor dem Start, was wo läuft (Lesen, Ränder, Zeilensprung, Rauschen, Verkleinern, Schreiben: Quick Sync oder CPU). Läuft trotz Hardware-Encoder ein Schritt auf der CPU, steht er gelb dabei **mit Grund**, und die Startleiste nennt ihn („Teile laufen auf der CPU: …“). Der Plan kommt vom Server (`/api/plan`) und ist derselbe, den der Auftrag später benutzt. Erklärung (i) dazu.
+- **Am Auftrag und im Verlauf:** Jeder **Rückfall** steht mit Grund da (z. B. „Quick Sync lesen und filtern ging bei dieser Datei nicht → weiter mit: Bilder zurück in den Arbeitsspeicher, Filter auf der CPU (ffmpeg: …)“), im Verlauf als Chip „↩ Rückfall“ und im aufgeklappten Eintrag. Dazu der **Ablauf mit den CPU-Schritten und ihrem Grund** und die Entscheidungen der Bildoptionen („Schwarze Ränder entfernt: …“). Die Verlaufssuche findet auch den Rückfalltext.
+
+**Geändert**
+- Der erste Versuch mit Bildfiltern ist bei Quick Sync wieder die ganze GPU-Kette (vorher gleich Bilder zurückholen). Ist ein Versuch identisch mit dem vorigen (z. B. weil ein Filter die CPU braucht), läuft er nicht doppelt.
+- Die Filterliste von ffmpeg wird beim Start bis zu dreimal abgefragt; ist sie nicht lesbar, sperrt der Server keine Option (ffmpeg meldet dann selbst, was fehlt).
+
+**Tests**
+- Go: Plan und Kette für Quick Sync (alles in der GPU, gemischt → CPU, nicht bestätigt, Telecine, Paket, Vorab-Plan), Erkennung mit Test-ffmpeg (Filter und Optionen einzeln, Paket zusammen), Aufträge mit Rückfall (Filter abgelehnt, identischer Versuch), `/api/plan`, Verlaufseintrag.
+- UI: `tools/ui-check-where.js` in allen fünf Ansichten (Quick Sync im Browser nachgestellt, da die Sandbox keine Intel-Grafik hat).
+- **Nicht geprüft (nur dein Server kann das):** Quick Sync und die `vpp_qsv`-Filter auf echter Hardware (i9-9900, UHD 630), ob dein Treiber die Optionen des Pakets annimmt, die Stärke der GPU-Filter (leicht = 20, mittel = 45) und der Qualitätsgewinn des Pakets.
+
+## 0.5.12 – 2026-12-26
+
+**Neu: „Bild verbessern“ (Video, Konvertieren-Seite)**
+- Neue Karte mit allem, was das Bild vor oder beim Kodieren besser macht. **Alles ist standardmäßig aus.** Die Ansicht „Einfach“ zeigt sechs Zeilen mit je einer Erklärung (i), „Profi“ zusätzlich die einzelnen x265-Werte (Wahl je Gerät).
+- **Datei untersuchen:** beim Öffnen der Karte misst der Server die erste Datei (kurze ffmpeg-Läufe an mehreren Stellen) und sagt, was sich lohnt: schwarze Ränder („spart 28 %“), Zeilensprung oder Telecine, HDR. Die Funde stehen als Empfehlung an der passenden Zeile.
+- **Schwarze Ränder entfernen** (`cropdetect`): geschnitten wird nur, was an allen Stellen schwarz ist; jede Datei eines Stapels wird einzeln gemessen. Sehr dunkle Filme werden nicht zerschnitten.
+- **Zeilensprung beheben:** erkennt mit `idet` Zeilensprung (→ `bwdif`), Telecine (→ `fieldmatch` + `decimate`, 23,976 Bilder/s) oder Vollbilder (nichts). Sagt die Datei „progressiv“, muss die Messung fast sicher sein, sonst bleibt alles unverändert.
+- **Rauschen mindern:** leicht / mittel (`hqdn3d`), stark (`nlmeans`, langsam). **Verläufe glätten** (`deband`, in 10 Bit). **HDR in SDR umrechnen** (`zscale` + `tonemap`, Ausgabe BT.709); bei Dateien ohne HDR wird die Option mit Hinweis ausgelassen.
+- **x265-Feintuning „Realfilm“ und „Anime“** (nur H.265 auf der CPU) nach den erprobten Werten aus den Encoding-Notizen: 10 Bit, SAO aus, Deblocking, AQ-Modus 3, `qg-size 16`, `weightb`, `rc-lookahead 80`, `ipratio`/`pbratio`, Chroma-Offsets, `fades`, `repeat-headers`; Anime mit Tuning „animation“. Bei schnelleren Stufen als „Langsam“ gibt es einen Hinweis und `psy-rd` wird auf 1 begrenzt. Hardware-Encoder kennen diese Werte nicht: dort wird das Feintuning mit Hinweis ausgelassen.
+- **Profi:** `psy-rd`, `psy-rdoq`, AQ-Stärke, Deblocking und eine freie Liste weiterer x265-Parameter; die Zeile, die an x265 geht, wird angezeigt. Die freie Liste lässt nur bekannte, ungefährliche Namen zu (keine Dateipfade, keine Thread-Einstellungen).
+- **Vorschau mit deiner Datei:** Vorher/Nachher an einer wählbaren Stelle mit denselben Filtern und derselben Reihenfolge wie bei der Umwandlung (optional vergrößert, damit Rauschen, Stufen und Kämme sichtbar werden).
+- **Erklärungen mit Beispielbildern** zu jeder Option (nachgestellte Bilder, erzeugt mit `tools/make-examples.py`, ehrlich als Beispiel gekennzeichnet).
+- **Probeclip** nimmt die Bildoptionen mit und schlägt beim H.265-CPU-Encoder „mit/ohne Feintuning“ zum Vergleichen vor; „Diese nehmen“ übernimmt auch die Bildoptionen. Bei Zuschnitt wird die Quelle für SSIM/PSNR gleich zugeschnitten.
+- **10-Bit-Vorschlag** bei H.265 auf der CPU (Hinweis mit „10 Bit nehmen“, kein Zwang). **CRF-Faustregeln** (18–22, ein Punkt ≈ 10–15 %) in der Erklärung der Qualität.
+- Optionen, deren Filter das ffmpeg nicht kann, werden gesperrt angezeigt; der Server lehnt sie mit klarer Meldung ab. Mit Hardware-Decoding laufen die Filter über „Bilder zurück in den Arbeitsspeicher“ (die reine GPU-Kette entfällt dann).
+- Voreinstellungen speichern die neuen Felder; ältere Voreinstellungen schalten sie aus. Am Auftrag steht, was entschieden wurde („Schwarze Ränder entfernt: 1920×800 statt 1920×1080“).
+- Server: neues Paket `internal/prefilter`, Endpunkte `/api/prefilter` und `/api/prefilter/preview`, `/api/info` meldet `enhance` (was dieses ffmpeg kann) und die x265-Bündel.
+
+**Tests**
+- Go-Tests mit echtem ffmpeg für jede Option (Ränder, Zeilensprung, Telecine, HDR, Rauschen, Verläufe, Feintuning), für die Prüfliste der x265-Werte, die Auftragsläufe und die API; `tools/ui-check-enhance.js` in allen fünf Ansichten.
+
+## 0.5.11 – 2026-12-02
+
+**Neu: „Verlustfrei prüfen“ (Audio) mit Spektrogrammen**
+- In der Audio-Ansicht gibt es die Karte „Verlustfrei prüfen“. Auf Knopfdruck (nie von selbst) prüft der Server die gewählten FLAC-/WAV-/AIFF-/APE-/WV-Dateien, ohne etwas zu verändern. Je Datei eine Ampel mit Begründung: in Ordnung, auffällig, vermutlich nicht verlustfrei, nicht verlustfrei, beschädigt
+- **Sicher erkannt:** eine umbenannte MP3/AAC-Datei (Endung `.flac`, innen verlustbehaftet), beschädigte oder abgeschnittene Dateien (der Ton wird dekodiert und mit der MD5-Prüfsumme im FLAC-Kopf verglichen, dazu die Zahl der Samples) und **hochgeschraubte Bittiefe** („24 Bit“, aber nur 16 Bit Inhalt)
+- **Geschätzt aus dem Spektrum (nur ein Hinweis, kein Beweis):** scharfer Abbruch bei 15 bis 20 kHz (typischer Tiefpass von MP3/AAC, mit Schätzung der Bitrate) und eine nur hochgerechnete Abtastrate (z. B. 96 kHz, aber nichts über 22 kHz)
+- **Fenster mit Spektrogramm:** Frequenz über Zeit mit Farbskala, einer Linie am Abbruch, einer schraffierten Fläche „Hier müsste noch Signal sein“ und der Obergrenze der Datei; dazu das mittlere Spektrum mit den typischen Grenzen von MP3 (128, 192, 320 kbit/s) und dem Abfall in dB, eine Leiste für die Bittiefe (Container und wirklich genutzt) und eine Erklärung in Worten, warum die Datei auffällt. Dateien, die nicht verlustfrei sind, lassen sich aus der Liste nehmen; der Hinweis „Umwandeln verschlechtert sie weiter“ steht dabei
+- Die Grenzen stehen ehrlich im Text: alte Band- und Schallplattenaufnahmen, Hörbücher und manche Klassik-Masters können fälschlich auffallen, ein MP3 mit 320 kbit/s ist kaum zu erkennen
+- Server: neues Paket `internal/lossless` (FLAC-Kopf, Dekodieren über ffmpeg, MD5, FFT, Abbruch-Erkennung) und die Endpunkte `/api/lossless/start|{id}|{id}/{n}|{id}/cancel` (Lauf im Hintergrund, zwei Dateien gleichzeitig, abbrechbar)
+
+**Tests**
+- Go-Tests mit erzeugten Dateien (echtes FLAC, MP3 mit 128/192 kbit/s als FLAC, umbenannte MP3, 96 kHz hochgerechnet, 24 Bit mit 16 Bit Inhalt, beschädigt, abgeschnitten, WAV) und Prüfungen der Erkennung an künstlichen Spektren; neue Oberflächenprüfung `ui-check-lossless.js` in allen fünf Ansichten; die Testmedien enthalten den Ordner `Lossless/`
+
+## 0.5.10 – 2026-11-27
+
+**Neu: Musik als Album (ein Auftrag für alle Lieder eines Starts)**
+- Alle Lieder, die du mit einem Klick auf „Start“ einreihst, sind jetzt ein Auftrag: in der Warteschlange **eine Karte „12 Lieder“** mit einem Gesamtbalken und der Zeile „Lied 5 von 12: Name“, auf der Startseite „Lied 5 von 12“ mit dem Gesamtbalken. „Alles abbrechen“, „Anhalten/Freigeben“ und „Zuerst/nach vorn/nach hinten“ gelten für das ganze Album; ein einzelnes Lied bleibt eine eigene Karte
+- Im **Verlauf ein Eintrag je Album** („12 Lieder · fertig · 58 MB → 31 MB · 1:12“), aufgeklappt mit den einzelnen Liedern und ihrem Ergebnis; bei Fehlern „11 von 12 fertig, 1 Fehler“. Solange das Album läuft, steht dort „läuft: 6 von 12 fertig“. Der CSV-Export bleibt je Lied
+- **Regen nur noch dort, wo er passt:** Lieder regnen nicht mehr einzeln; ein Album bekommt den Regen-Balken am Gesamtbalken und einen einzigen Schauer, wenn es fertig ist. Einzelne Lieder haben einen dünnen Balken. Video bleibt wie bisher
+- Server: Alle Lieder eines Starts tragen eine gemeinsame Kennung (`batch`; sie vergibt nur der Server, auch nach einem Neustart über `queue.json` bleibt das Album zusammen), dazu die Aktionen `/api/batches/{id}/cancel|hold|move`
+
+**Neu: Encoder-Schnelltest (Einstellungen → Hardware)**
+- Ein Knopf kodiert ein kurzes synthetisches Testbild (10 Sekunden, 1080p, nichts von deinen Dateien) nacheinander mit jedem erkannten, funktionierenden Encoder und Codec (H.264, H.265, AV1) in der Stufe „Gut“ und zeigt Geschwindigkeit (× Echtzeit, fps), Größe und Bitrate. Dazu die Empfehlung „Bei dir ist … am schnellsten“ mit „Als bevorzugt übernehmen“; gibt es nur einen nutzbaren Encoder, steht das als Hinweis da
+- Läuft nie neben Aufträgen (er startet nicht, solange einer läuft, und meldet „Zahlen unsicher“, wenn währenddessen einer anläuft), ist abbrechbar, und das Ergebnis merkt sich der Server für die erkannte Hardware (`bench.json`). Die GPU-Wege sind nur auf echter Hardware prüfbar
+
+**Neu: Gewonnener Platz je Monat**
+- Auf der Startseite zeigt die Karte „Gewonnener Platz“ unter den Gesamtzahlen eine Säulengrafik der letzten zwölf Monate, getrennt für Video und Audio, umschaltbar zwischen Platz, Dateien und Dauer; ein Tipp auf eine Säule nennt die genauen Zahlen. „Zurücksetzen“ leert auch die Monate der Art
+- Der Server führt die Monatssummen (`stats.json`). Beim ersten Start nach dem Update werden sie einmal aus dem Verlauf vorbefüllt (höchstens die letzten 100 Aufträge je Art), die ersten Monate können daher unvollständig sein; das steht dann dabei
+
+**Tests**
+- Neue Prüfungen `ui-check-album.js`, `ui-check-bench.js`, `ui-check-stats.js` (alle fünf Ansichten), neue Node-Tests (`test-statschart.js`) und Go-Tests (Alben, Schnelltest, Monatssummen); `test-library.js` läuft jetzt auch in der CI
+- Die Testmedien enthalten ein Album mit sechs Liedern
+
+## 0.5.9 – 2026-11-23
+
+**Neu: „Ordner prüfen“ komplett neu gestaltet**
+- Oben eine ruhige Kopfzeile mit **Suche**, **Filter** (mit der Zahl gesetzter Filter) und **Sortierung** samt Richtung (auf-/absteigend; die Wahl wird je Gerät gemerkt). Die Filter öffnen sich in einem Fenster, am Handy als Blatt von unten; gesetzte Filter stehen als entfernbare Kärtchen unter der Kopfzeile
+- Neue Filter: **Auflösung** (SD, 720p, 1080p, 4K), **Video-Codec**, **Ton** (DTS, DTS-HD, TrueHD, E-AC-3, AC-3, AAC), **Quelle** (Remux, Bluray, WEB, HDTV, DVD, aus dem Dateinamen) und **Mindest-Ersparnis** (in GB oder in Prozent der Größe). Zwischen den Gruppen gilt „und“, innerhalb einer Gruppe „oder“; an jedem Kärtchen steht, wie viele Ordner übrig bleiben
+- Neue Sortierungen: nach Ersparnis, Ersparnis in Prozent, Dateizahl, Auflösung und Änderungsdatum (dazu Ordnerbaum, Größe, Bitrate, Name)
+- Die Zeile über der Liste nennt die Summe der **gefilterten** Ordner („12 Ordner von 31 · ≈ 85 GB sparen“) und bietet „Alle gezeigten auswählen“, „Auch Ordner ohne Hinweise zeigen“ und „Filter zurücksetzen“
+- **Serien-Übersicht mit Fokus:** „Staffeln ansehen“ bei einer ganzen Serie zeigt nur noch diese Serie, eine Zeile je Staffel mit Dateizahl, Quelle, Auflösung, Codec, Ton, Größe und Ersparnis (zum Beispiel Staffel 1: WEB-DL · 720p · H.264 · AAC, Staffel 2: Bluray · 1080p · H.264 · DTS). Gemischte Staffeln zeigen die Aufschlüsselung („8× 1080p · 2× 720p“). Einzelne Staffeln lassen sich direkt übernehmen. Am Handy stehen die Staffeln als Karten untereinander
+- Server: Der Scan liefert je Ordner Auflösung, Ton, Quelle und Änderungsdatum mit. Die Quelle wird aus dem Dateinamen gelesen (`WEBDL`, `WEBRip`, `Bluray`, `Remux`, `HDTV`, `DVD`). Der Zwischenspeicher des Scans hat eine neue Version: Beim ersten Durchlauf nach dem Update werden die Dateien einmal neu gelesen
+
+**Tests**
+- Neue Go-Tests (Quelle aus dem Dateinamen, Höhenklassen, Zähler in Sammelzeilen), neue Node-Tests (Filter, Zähler, Sortierung, Profil, Staffeln) und eine neu geschriebene `ui-check-library.js` für alle fünf Ansichten
+
+## 0.5.8 – 2026-11-23
+
+**Geändert**
+- Namensliste („N Dateien bekommen einen neuen Namen“ in „Name & Ziel“) und Vorschau auf der Seite „Umbenennen“: Der alte Name steht oben, der neue darunter; lange Namen brechen um und werden nie mehr abgeschnitten. So lassen sich auch Teile hinten im Namen (`[Bluray-1080p][DTS 5.1][x265]`) ersetzen
+- „Name & Ziel“ stellt nur noch zwei Fragen: **Speichern** (Neben der Quelle / Eigener Ordner) und **Original** (Behalten (beide Dateien) / Ersetzen (nach bestandener Prüfung)). „Wenn die Zieldatei schon da ist“ (Beide behalten / Überspringen / Zieldatei überschreiben) steht unter **Weitere Optionen**, eingeklappt, und klappt von selbst auf, wenn etwas anderes als „Beide behalten“ gewählt ist. Die Zeile der Karte nennt weiter, was mit dem Original passiert
+- „Original: Ersetzen“ meint immer, dass die neue Datei den Platz des Originals einnimmt: bei gleichem Namen wird die Datei nach bestandener Prüfung getauscht (0.5.6), bei anderem Namen wird das Original nach bestandener Prüfung gelöscht. „Zieldatei überschreiben“ betrifft nur noch eine schon vorhandene Zieldatei und lässt das Original in Ruhe (vorher ersetzte es bei gleichem Namen auch die Quelle)
+- Info-Texte und README angepasst
+
+**Tests**
+- Neue Prüfung `ui-check-longnames.js` (Name & Ziel und Umbenennen mit einem sehr langen Dateinamen, alle fünf Ansichten, nichts abgeschnitten); die Testmedien enthalten dafür eine Datei mit langem Namen
+- `ui-check-verify.js`, `-tracks.js` und `-convert.js` an die neue Aufteilung angepasst (zwei sichtbare Fragen, „Weitere Optionen“); Go-Test für „Original: Ersetzen“ und „Zieldatei überschreiben“ getrennt
+
+## 0.5.7 – 2026-11-18
+
+**Geändert**
+- „Original danach löschen“ wandert aus der Karte „Prüfen“ nach „Name & Ziel“ und heißt dort „Quelldatei danach: Behalten / Nach bestandener Prüfung löschen“. Die Zeile von „Name & Ziel“ nennt immer, was mit dem Original passiert („Original bleibt“ oder „Original wird gelöscht“); die Karte klappt von selbst auf, wenn Löschen gewählt ist. „Prüfen“ enthält nur noch die Prüfungen
+- „Überschreiben“ heißt „Zieldatei überschreiben“; der Hinweis sagt, dass die Quelle dabei erhalten bleibt, außer das Ergebnis heißt genauso (dann siehe 0.5.6)
+- Info-Texte entsprechend angepasst
+
+**CI**
+- Die ffmpeg-Installation hält langsame Ubuntu-Spiegel aus (mit PR #54 schon auf `dev`): ohne Empfehlungs-Pakete, 300 statt 150 Sekunden je Versuch (apt setzt unfertige Downloads fort), größere Zeitlimits. Anlass: Zwei Läufe scheiterten, weil der Download auf dem Runner in allen Versuchen zu langsam war
+
+**Tests**
+- `ui-check-verify.js` prüft die neue Wahl in allen fünf Ansichten (Vorauswahl „Behalten“, Zusammenfassung, Warnhinweis) und dass „Prüfen“ nur noch zwei Auswahlen hat
+
+## 0.5.6 – 2026-11-18
+
+**Behoben**
+- „Überschreiben“ und „Original danach löschen“ ersetzten die Quelle nicht, wenn das Ergebnis denselben Namen hatte (Standard bei „Neben der Quelle“ ohne Namensänderung): Das Programm hängte „(konvertiert)“ an, und danach lagen beide Dateien im Ordner, obwohl die Oberfläche das Ersetzen versprach. Jetzt entsteht das Ergebnis als `.part` neben der Quelle, wird geprüft und ersetzt die Quelle erst dann in einem Schritt. Fällt eine Prüfung durch (zum Beispiel Ergebnis größer als die Quelle), bleibt das Original unverändert und das Ergebnis steht als „… (konvertiert)“ daneben, mit Warnung im Verlauf
+- Mit „Beide behalten“ und ohne Löschen ändert sich nichts: Das Ergebnis heißt weiter „… (konvertiert)“
+
+**Geändert**
+- Die Hinweise zu „Überschreiben“ (Name & Ziel, Info-Fenster, README) erklären das Ersetzen der Quelle
+
+**Tests**
+- Neue Tests: Ersetzen mit „Überschreiben“ und mit „Original danach löschen“ (nur noch eine Datei), „Beide behalten“ (zwei Dateien), und der Fall mit durchgefallener Prüfung (Original unverändert, Ergebnis daneben)
+
+## 0.5.5 – 2026-11-16
+
+**Behoben**
+- Verlauf: Bei laufenden Aufträgen wanderte die Seite alle paar Sekunden um 16 Pixel nach oben, bis man oben ankam. Ursache: Die Warteschlange über dem Verlauf wird neu gezeichnet, ihre Balken waren danach kurz dünn (6 statt 22 Pixel) und wurden erst im nächsten Schritt wieder dick. Die Korrektur der Scrollposition glich nur den ersten Sprung aus. Jetzt läuft die Balken-Darstellung im selben Durchgang
+
+**Tests**
+- Neue Prüfung `ui-check-histdrift.js`: 40 Einträge im Verlauf, ein laufender und zwei wartende Aufträge, die Seite darf sich in 8 Sekunden nicht bewegen. Ohne den Fix scheitert sie in allen fünf Ansichten
+- Die CI-Kurzsatz-Prüfung enthält sie
+
+## 0.5.4 – 2026-11-14
+
+**Sicherheit**
+- Die Content-Security-Policy erlaubt keine Inline-Styles mehr (`style-src 'self'`, kein `'unsafe-inline'`). Dafür gibt es jetzt Hilfsklassen in `style.css`; Balkenbreiten stehen als `data-w` im Markup und werden per CSSOM gesetzt, Stil-Angaben der Oberfläche (`h(…, {style})`) ebenfalls. Ein Test prüft, dass die Richtlinie keine `unsafe-`-Quelle enthält
+
+**Neu**
+- Docker-Image für amd64 und arm64 (die Intel-Treiber für Quick Sync gibt es nur auf amd64; die CPU- und VAAPI-Wege laufen auf beiden). Gebaut wird per Cross-Kompilierung, der arm64-Bau wird schon im Pull Request geprüft
+- `tools/make-fixtures.sh` erzeugt alle Testmedien für die Oberflächen-Prüfungen mit ffmpeg; `tools/run-ui-checks.sh` startet pro Prüfung einen frischen Server (ohne Argumente die ganze Suite)
+- Die CI führt einen Kurzsatz der Oberflächen-Prüfungen in Chromium aus (alle fünf Ansichten)
+- Dependabot: einmal im Monat ein Sammel-Pull-Request für Go-Module, GitHub Actions und das Docker-Basisimage, jeweils nach `dev`
+
+**Geändert**
+- CI: Die ffmpeg-Installation steckt in einer eigenen Aktion (`.github/actions/ffmpeg`) und wird übersprungen, wenn ffmpeg schon da ist
+- `tools/precheck.sh` prüft auch die Syntax der Shell-Skripte
+- Das Limit für Auftrags-Anfragen steht als Konstante `maxJobBody`, der Test dazu prüft die echte Grenze
+
+## 0.5.3 – 2026-11-13
+
+**Behoben**
+- Aufträge: Die Obergrenze für eine Anfrage lag bei 1 MB. Ein Stapel mit mehreren tausend Dateien kann das überschreiten und wurde dann abgelehnt. Jetzt sind es 16 MB; größere Anfragen gibt es weiterhin mit Fehler 400 zurück
+
+**Tests**
+- Neuer Test für die Obergrenze (3-MB-Stapel wird gelesen, über 16 MB wird abgelehnt)
+- Komplette UI-Prüfung nach den Umbauten von 0.5.1 und 0.5.2 neu durchlaufen lassen (Ergebnis siehe Pull Request)
+
+## 0.5.2 – 2026-11-13
+
+**Geändert: Oberfläche weiter geteilt**
+- `convert.js` gibt die Spur-Zeilen, den Editor, die kleinen Fenster am Satz und die Namensliste an `convert-tracks.js` ab (570 → 410 Zeilen). Die Karten selbst bleiben, wo sie sind
+- `tracks.js` gibt Regel-Vorschläge, voreingestellte Regeln und den Regel-Editor an `tracks-rules.js` ab (278 → 210 Zeilen); die Spur-Logik bleibt unverändert
+- Importe aufgeräumt, ungenutztes `tok()` entfernt; die neuen Dateien stehen im Einbett-Verzeichnis
+
+**Sicherheit**
+- CSP enger: `object-src` und `frame-src` aus, Bilder und Medien nur aus der eigenen Quelle (plus `data:`/`blob:`), `worker-src`/`manifest-src` eigen
+- `Cross-Origin-Opener-Policy` und `Cross-Origin-Resource-Policy: same-origin`, `Permissions-Policy` ohne Kamera, Mikrofon, Standort, Zahlung und USB
+- HSTS nur, wenn die Verbindung wirklich verschlüsselt ist (direkt über TLS oder `X-Forwarded-Proto: https`) – sonst bliebe ein reiner HTTP-Zugriff im Browser hängen
+- Anmelde-Begrenzung und Logrotation waren schon da; jetzt mitgetestet (429 mit `Retry-After`, höchstens drei Sicherungen)
+
+**Tests**
+- Startseiten-Prüfung wiederholbar: Verlauf leeren, Warteschlange vor dem Einreihen pausieren, für den Hardware-Chip kurz starten. Alle fünf Ansichten grün
+- Neue Tests für die zusätzlichen Header, den HSTS-Fall, `Retry-After` und die Rotationsgrenze
+- UI-Prüfungen grün: Gesamtlauf, Einstellungen, Spuren (mit echter Umwandlung) und Regeln
+
+## 0.5.1 – 2026-11-13
+
+**Geändert: innen aufgeräumt**
+- Server, Auftragsverwaltung und Video-Aufbau in kleinere Dateien und Schritte geteilt; das Verhalten bleibt gleich
+- Die Oberfläche lädt als ES-Module: `index.html` bindet nur noch `app.js` ein, jede Datei importiert selbst, was sie braucht. Damit gibt es keine Reihenfolge-Fallen mehr, und `node --check` prüft jede Datei einzeln
+- Docker-Kontext kleiner: Dokumentation, Werkzeuge und die versehentlich eingecheckten Python-Räder gehören nicht ins Image
+
+**Behoben**
+- Tonspur bearbeiten (Sprache oder Format ändern): `normLang`, `noLang` und `REC_KBPS` wurden ohne `TP.` benutzt und waren nicht definiert
+- Anmeldeseite: die zuletzt benutzte Farbe wurde nie gesetzt, weil `themeOf()` nicht existiert
+
+**Sicherheit und Stabilität**
+- Freigaben: ein Symlink innerhalb einer Freigabe konnte aus dem erlaubten Ordner herausführen; jetzt werden die aufgelösten Pfade verglichen
+- Auftrags-Annahme liest höchstens 1 MB Body
+- HTTP-Timeouts; Strg+C/SIGTERM beendet den Server sauber. Laufende Aufträge werden abgebrochen, die Warteschlange bleibt für den nächsten Start erhalten
+
+**Tests**
+- neue Go-Tests: Symlink-Flucht, Sicherheits-Header, Body-Limit, `StopForRestart`, Hardware-Erkennung mit ffmpeg-Ersatz
+- UI-Prüfungen und Node-Tests an die Module angepasst (Zustand über `window.__p5`)
+
 ## 0.5.0 – 2026-11-06
 <!-- zusammenfassung -->
 

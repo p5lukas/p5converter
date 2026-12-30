@@ -121,6 +121,7 @@ main{max-width:1500px;margin:auto;padding:22px;padding-bottom:calc(22px + var(--
 .job-h{display:flex;gap:10px;align-items:center;flex-wrap:wrap}
 .job-h .n{flex:1;min-width:140px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-weight:700}
 .bar,.progress{height:6px;background:var(--line);border-radius:3px;overflow:hidden;margin:8px 0 5px}
+.bar>i[data-w]{width:0}
 .bar>i,.progress i{display:block;height:100%;background:var(--accent);box-shadow:0 0 10px var(--glow);transition:width .4s}
 .job.error .bar>i{background:var(--bad);box-shadow:0 0 10px #ff4d5e66}
 .job-m{display:flex;gap:6px 14px;flex-wrap:wrap;font-size:12px;color:var(--muted);align-items:center}
@@ -305,8 +306,9 @@ button.small .ic,.blist .ic{width:1.3em;height:1.3em}
 .rulerow .check{margin:0;white-space:nowrap}
 .namepreview{margin-top:12px}
 .rnrows{display:flex;flex-direction:column;gap:4px;max-height:420px;overflow:auto}
-.rnrow{display:grid;grid-template-columns:1fr auto 1fr;gap:8px;align-items:baseline;font-size:13px;padding:5px 0;border-bottom:1px solid var(--line)}
-.rnrow .old{color:var(--muted);overflow-wrap:anywhere}.rnrow .new{color:var(--text);overflow-wrap:anywhere}.rnrow .arr{color:var(--accent)}
+.rnrow{display:grid;grid-template-columns:minmax(0,1fr);gap:0;align-items:baseline;font-size:13px;line-height:1.5;padding:6px 0;border-bottom:1px solid var(--line)}
+.rnrow .old{color:var(--muted);overflow-wrap:anywhere}.rnrow .new{color:var(--text);overflow-wrap:anywhere}.rnrow .arr{display:none}
+.rnrow .new::before{content:'→ ';color:var(--accent)}
 .rnrow .err,.rnrow .ok{grid-column:1/-1}
 .rnrow.bad .new{color:var(--bad)}.rnrow .err{color:var(--bad)}.rnrow .ok{color:var(--ok)}
 #viewRename{max-width:1100px;margin:0 auto;padding:18px 22px 40px}
@@ -315,7 +317,6 @@ button.small .ic,.blist .ic{width:1.3em;height:1.3em}
 @media(max-width:700px){
   .rulerow{grid-template-columns:1fr 1fr}
   .rulerow .check,.rulerow>button{justify-self:start}
-  .rnrow{grid-template-columns:1fr}.rnrow .arr{display:none}
   #viewRename{padding:14px}
 }
 .presets .ic{width:1.35em;height:1.35em}
@@ -835,13 +836,16 @@ button.cvenc{background:transparent}
 
 /* ===== 0.3.3: Namensliste, Warteschlange verwalten, Bibliothek-Scan, Matrix-Regen ===== */
 /* alle neuen Dateinamen einzeilig (Karte „Dateiname“ in der Kontrolle) */
-.cvnamelist{max-height:min(46vh,340px);overflow:auto;border-top:1px solid color-mix(in srgb,var(--line) 55%,transparent);padding:8px 14px 10px;font-size:13px}
+.cvnamelist{max-height:min(60vh,520px);overflow:auto;border-top:1px solid color-mix(in srgb,var(--line) 55%,transparent);padding:8px 14px 10px;font-size:13px}
 .cvnlh{margin-bottom:4px}
-.cvnl{display:grid;grid-template-columns:minmax(0,1fr) 18px minmax(0,1fr);gap:0 8px;align-items:baseline;line-height:1.7}
-.cvnl .o,.cvnl .n{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0}
-.cvnl .o{color:var(--muted)}.cvnl .ar{color:var(--accent);text-align:center}
+/* Variante A: der alte Name steht oben, der neue darunter; lange Namen brechen um und werden nie abgeschnitten */
+.cvnl{display:block;padding:5px 0;line-height:1.5;border-bottom:1px solid color-mix(in srgb,var(--line) 40%,transparent)}
+.cvnl:last-child{border-bottom:0}
+.cvnl .o,.cvnl .n{display:block;min-width:0;white-space:normal;overflow-wrap:anywhere}
+.cvnl .o{color:var(--muted)}.cvnl .ar{display:none}
+.cvnl .n::before{content:'→ ';color:var(--accent)}
 .cvnl.bad .n{color:var(--bad)}.cvnlh .bad{color:var(--bad)}
-@media(max-width:700px){.cvnamelist{padding:8px 12px 10px;font-size:11.5px}.cvnl{grid-template-columns:minmax(0,1fr) 14px minmax(0,1fr);gap:0 4px}}
+@media(max-width:700px){.cvnamelist{padding:8px 12px 10px;font-size:11.5px}}
 
 /* Warteschlange: verschieben, anhalten, pausieren */
 .qmove{display:inline-flex;gap:2px;flex-wrap:wrap}
@@ -975,7 +979,7 @@ dialog.clipdlg{width:min(980px,100vw)}
 .libtotal{font-size:15px;line-height:1.5}.libtotal b{font-size:24px;color:var(--accent);margin-right:4px}
 .libgain{margin-left:auto;align-self:center;white-space:nowrap;font-size:13px;color:var(--muted);text-align:right;padding-left:10px}
 .libgain.good{color:var(--accent);font-weight:700}
-@media(max-width:700px){.libgain{flex:1 0 100%;text-align:left;padding:4px 0 0 28px;margin-left:0}}
+@media(max-width:700px){.librow:not(.libseason){flex-wrap:wrap}.libgain{flex:1 0 100%;text-align:left;padding:4px 0 0 28px;margin-left:0}}
 
 /* Voreinstellung bearbeiten: alle Einstellungen auf einer Seite */
 .wizform{display:grid;gap:14px}
@@ -995,11 +999,193 @@ dialog.wizdlg .wizbox{overflow-y:auto;max-height:100dvh}
 }
 .cvnamebox .namebox h3{font-size:12px;letter-spacing:.1em;text-transform:uppercase;color:var(--muted);font-weight:600;margin:16px 0 6px}
 .cvnamebox .varchips{margin-top:6px}
-@media(max-width:700px){
-  .cvnl{display:block;padding:4px 0;line-height:1.45}
-  .cvnl .o,.cvnl .n{display:block;white-space:normal;overflow:visible;overflow-wrap:anywhere}
-  .cvnl .ar{display:none}
-  .cvnl .n::before{content:'→ ';color:var(--accent)}
-}
 .rootname code{text-transform:none;letter-spacing:0}
 #cvFiles .btns button,#addFiles,#addFolder,#clearFiles{white-space:nowrap}
+
+/* ---------- Ordner prüfen: Kopfzeile, Filterblatt, Serien-Übersicht ---------- */
+.libbar{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin:10px 0 6px}
+.libsearch{flex:1 1 200px;min-width:0}
+.libfilbtn{display:inline-flex;align-items:center;gap:6px;white-space:nowrap}
+.libfilbtn.on{border-color:var(--accent);color:var(--accent);background:var(--dim)}
+.libsortbox{display:inline-flex;gap:6px;align-items:center}
+.libsortbox select{width:auto;max-width:210px;padding:7px 26px 7px 10px}
+.libsortbox button{min-width:34px}
+.libactive{display:flex;gap:6px;flex-wrap:wrap;margin:2px 0 6px}
+button.libact{font:inherit;font-size:12px;cursor:pointer;padding:4px 10px;border-radius:999px;background:var(--dim);color:var(--accent);border:1px solid var(--accent)}
+.libsum{display:flex;gap:6px 14px;flex-wrap:wrap;align-items:center;margin:4px 0 2px}
+button.linklike{background:none;border:0;box-shadow:none;padding:0;font:inherit;font-size:12.5px;color:var(--accent);text-decoration:underline;cursor:pointer;text-transform:none;letter-spacing:normal}
+.libprof{display:block}
+.libfocusbtn{justify-self:start;margin-top:4px}
+button.libfil small{opacity:.75;margin-left:3px}
+button.libfil.none:not(.on){opacity:.4}
+/* Filter-Fenster: Desktop mittig, am Handy ein Blatt von unten */
+dialog.libdlg{width:min(620px,100vw)}
+.libdlg .wizbox{gap:0;padding:0}
+.libdlgh{display:flex;align-items:center;padding:calc(14px + var(--sat-top,0px)) 18px 10px;border-bottom:1px solid var(--line);position:sticky;top:0;background:var(--panel);z-index:1}
+.libdlgh h2{margin:0}
+.libdlgbody{padding:6px 18px 10px;display:grid;gap:4px}
+.libsec{padding:12px 0;border-bottom:1px solid color-mix(in srgb,var(--line) 55%,transparent)}
+.libsec:last-child{border-bottom:0}
+.libsec h3{margin:0 0 8px;font-size:12px;letter-spacing:.1em;text-transform:uppercase;color:var(--muted);font-weight:600}
+.libchips{display:flex;gap:6px;flex-wrap:wrap}
+.libsels{display:flex;gap:12px 20px;flex-wrap:wrap}
+.libsel{display:inline-flex;gap:8px;align-items:center}.libsel select{width:auto;padding:6px 26px 6px 8px}
+.libdlgf{position:sticky;bottom:0;background:var(--panel);padding:12px 18px calc(14px + var(--sat-bottom,0px));border-top:1px solid var(--line)}
+@media(max-width:700px){
+  dialog.libdlg{width:100vw;height:auto;max-height:88dvh;margin:auto 0 0;border-radius:16px 16px 0 0}
+  dialog.libdlg .wizbox{max-height:88dvh}
+  .libsearch{flex:1 1 100%}.libsortbox{flex:1 1 0;min-width:0}.libsortbox select{flex:1;max-width:none;min-width:0}
+}
+/* Serie im Fokus */
+.libfocus{display:grid;gap:10px}
+.libfocushead{display:flex;gap:8px 12px;align-items:center;flex-wrap:wrap}
+.libfocustitle{font-size:17px;display:inline-flex;gap:6px;align-items:center;overflow-wrap:anywhere}
+.libfocustitle .ic{color:var(--accent)}
+.libtable{display:grid;gap:6px;max-height:min(62vh,560px);overflow:auto}
+.libtr{display:grid;grid-template-columns:minmax(120px,1.3fr) 70px minmax(110px,1fr) minmax(110px,1fr) minmax(90px,.8fr) minmax(100px,.9fr) 80px 96px;gap:4px 10px;align-items:center}
+.libth{font-size:11px;letter-spacing:.08em;text-transform:uppercase;color:var(--muted);padding:0 10px}
+.libtr.librow{margin:0;align-items:center}
+.libcell{min-width:0;overflow-wrap:anywhere;font-size:13px}
+.libcname{display:flex;gap:8px;align-items:center}
+.libseason .libgain{margin:0;padding:0;text-align:right;flex:none}
+.libfocusnote{margin:0}
+@media(max-width:900px){
+  .libtable{max-height:none}
+  .libth{display:none}
+  .libtr.libseason{grid-template-columns:1fr 1fr;gap:3px 12px;padding:10px 12px}
+  .libseason .libcname{grid-column:1/-1;font-size:14px}
+  .libseason .libcell[data-l]::before{content:attr(data-l) ": ";color:var(--muted);font-size:11px}
+  .libseason .libgain{text-align:left;grid-column:1/-1;padding:0}
+}
+
+/* „Weitere Optionen“ in Name & Ziel */
+.cvmore>summary{cursor:pointer;color:var(--muted);font-size:13px;padding:6px 0}
+.cvmore[open]>summary{margin-bottom:6px}
+
+/* Hilfsklassen statt style-Attributen (die CSP erlaubt keine Inline-Styles) */
+.mt8 { margin-top: 8px; }
+.mb8 { margin-bottom: 8px; }
+.mt16 { margin-top: 16px; }
+.sp14 { height: 14px; }
+.w90 { width: 90px; }
+.badtxt { color: var(--bad); }
+.goodbye { padding: 60px; text-align: center; font: 18px system-ui; }
+
+/* Alben: Karte in der Warteschlange und Eintrag im Verlauf */
+.job.album .n{display:inline-flex;gap:6px;flex-wrap:wrap;align-items:baseline;min-width:0;overflow-wrap:anywhere}
+.job.album.held{opacity:.85}
+.histsongs{display:block;margin:6px 0 0 4px;padding:0 0 0 10px;border-left:2px solid var(--line)}
+.histsongs .histentry{padding:6px 0;border-top:1px solid color-mix(in srgb,var(--line) 50%,transparent)}
+.histsongs .histentry:first-child{border-top:0}
+.histalbum>summary .hname{font-weight:700}
+
+/* Encoder-Schnelltest (Einstellungen → Hardware) */
+.benchbox{display:grid;gap:10px;margin-bottom:6px}
+.benchtable td,.benchtable th{vertical-align:top}
+.benchrow.best td{color:var(--accent)}
+.benchbest{margin-left:6px}
+.benchrec{border:1px solid var(--accent);border-radius:10px;background:var(--dim);padding:10px 14px;display:grid;gap:8px}
+.benchrec p{margin:0}
+
+/* Gewonnener Platz über die Zeit (Startseite) */
+.savedhist{margin-top:12px;border-top:1px solid color-mix(in srgb,var(--line) 55%,transparent);padding-top:10px;display:grid;gap:8px}
+.savedhead{display:flex;gap:8px 14px;flex-wrap:wrap;align-items:center}
+.savedhead .pills{gap:6px}
+.schart{width:100%;height:auto;max-height:190px;display:block;overflow:visible}
+.sgroup{cursor:pointer;outline:none}
+.shit{fill:transparent}
+.sbar{fill:var(--accent);opacity:.55}
+.sbar.neg{fill:var(--warn)}
+.sgroup:hover .sbar,.sgroup:focus-visible .sbar,.sgroup.sel .sbar{opacity:1}
+.sgroup.sel .slab{fill:var(--accent);font-weight:700}
+.sval{fill:var(--text);font-size:9.5px}
+.slab{fill:var(--muted);font-size:10px}
+.savedhistdetail{color:var(--text);min-height:1.4em;overflow-wrap:anywhere}
+
+/* Verlustfrei prüfen (Audio): Karte, Liste und Fenster mit Spektrogramm */
+.lossbox{display:grid;gap:10px;min-width:0}
+.lossrows{display:grid;gap:0;border:1px solid var(--line);border-radius:var(--r)}
+.lossrow{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:4px 12px;align-items:center;padding:9px 12px;border-bottom:1px solid color-mix(in srgb,var(--line) 60%,transparent);min-width:0}
+.lossrow:last-child{border-bottom:0}
+.lossmain{display:flex;gap:8px;align-items:center;min-width:0;grid-column:1}
+.lossname{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0}
+.losssum{grid-column:1}
+.lossbtns{grid-column:2;grid-row:1 / span 2;display:flex;gap:6px;flex-wrap:wrap;justify-content:flex-end}
+.lossrow>.lossname{grid-column:1}.lossrow>.lossstate{grid-column:2}
+.lossbar{width:120px;height:6px}
+.losschip.sus{border-color:#ff9a3d99;color:#ff9a3d}
+.lossnote{border-left:3px solid var(--warn);padding:6px 10px;background:color-mix(in srgb,var(--warn) 8%,transparent);border-radius:0 var(--r) var(--r) 0}
+dialog.lossdlg{width:min(940px,100vw)}
+.lossdlg .wizbox{gap:0;padding:0}
+.lossh{display:flex;gap:10px;align-items:center;min-width:0;flex-wrap:wrap}
+.lossfile{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0;font-size:14px;font-weight:600}
+.lossdlg .libdlgh{justify-content:space-between;gap:10px}
+.lossbody{gap:10px}
+.lossfinds{display:grid;gap:8px}
+.lossfind{border:1px solid var(--line);border-left-width:4px;border-radius:var(--r);padding:8px 12px}
+.lossfind p{margin:4px 0 0}
+.lossfind.lvl-ok{border-left-color:var(--ok)}.lossfind.lvl-hint{border-left-color:var(--warn)}.lossfind.lvl-suspect{border-left-color:#ff9a3d}.lossfind.lvl-fake,.lossfind.lvl-broken{border-left-color:var(--bad)}
+.losssec{margin:10px 0 0;font-size:12px;letter-spacing:.1em;text-transform:uppercase;color:var(--muted);font-weight:600}
+.losscvbox{width:100%;min-width:0}
+.losscv{display:block;width:100%;height:auto;border-radius:var(--r);border:1px solid var(--line)}
+.bitrow{display:flex;gap:2px;margin:4px 0}
+.bitcell{flex:1;max-width:22px;height:16px;border:1px solid var(--line);border-radius:3px;background:repeating-linear-gradient(135deg,transparent 0 3px,color-mix(in srgb,var(--muted) 35%,transparent) 3px 4px)}
+.bitcell.used{background:var(--accent);border-color:var(--accent)}
+@media(max-width:700px){
+  dialog.lossdlg{height:100dvh;border-radius:0}
+  .lossrow{grid-template-columns:minmax(0,1fr)}.lossbtns,.lossrow>.lossstate{grid-column:1;grid-row:auto;justify-content:flex-start}
+}
+
+/* ---------- Bild verbessern (enhance.js) ---------- */
+.enhbody{display:flex;flex-direction:column;gap:10px}
+.enhtop{display:flex;gap:10px;align-items:center;justify-content:space-between;flex-wrap:wrap}
+.enhbtns{display:flex;gap:8px;flex-wrap:wrap}
+.enhintro{margin:0}
+.enhfind{display:flex;gap:6px;align-items:center;flex-wrap:wrap;border:1px dashed var(--line);border-radius:var(--r);padding:8px 12px}
+.enhfind .ic{flex:none}
+.enhwarn{display:flex;gap:6px;align-items:center}
+.enhrow{display:grid;grid-template-columns:minmax(0,1fr) auto;grid-template-areas:"h c" "s s";gap:4px 12px;align-items:center;border:1px solid var(--line);border-radius:10px;padding:9px 12px}
+.enhrow.on{border-color:var(--accent);background:var(--dim)}
+.enhrow.off{opacity:.8}
+.enhh{grid-area:h;display:flex;align-items:center;gap:8px;flex-wrap:wrap;min-width:0}
+.enhc{grid-area:c;display:flex;justify-content:flex-end}
+.enhs{grid-area:s;line-height:1.4}
+.enhrec .ic{width:.95em;height:.95em;vertical-align:-.12em;margin-right:2px}
+.enhpro{display:flex;flex-direction:column;gap:10px;border:1px solid var(--line);border-radius:10px;padding:10px 12px}
+.enhpro h4{margin:0}
+.enhgrid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px 14px}
+.enhpf{display:flex;flex-direction:column;gap:4px;min-width:0}
+.enhpf input,.enhpf select{width:100%;min-width:0}
+.enhres{display:flex;flex-direction:column;gap:4px}
+.enhline{display:block;overflow-wrap:anywhere;word-break:break-word;border:1px solid var(--line);border-radius:6px;padding:6px 8px;font-size:12px;line-height:1.45}
+dialog.enhdlg{width:min(1100px,100vw)}
+.enhdlg .wizbox{gap:0;padding:0}
+.enhpvbody{display:flex;flex-direction:column;gap:10px;padding:12px 18px 18px}
+.enhpvctl{display:flex;gap:14px;align-items:center;flex-wrap:wrap}
+.enhpos{display:flex;gap:10px;align-items:center;min-width:0}
+.enhpair{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
+.enhfig{margin:0;display:flex;flex-direction:column;gap:4px;min-width:0}
+.enhfig img{display:block;width:100%;height:auto;border-radius:var(--r);border:1px solid var(--line);background:#000}
+.enhph{display:flex;align-items:center;justify-content:center;min-height:160px;border:1px dashed var(--line);border-radius:var(--r);color:var(--muted)}
+.enhnotes{margin:0;padding-left:18px}
+/* Beispielbilder in den Erklärungen */
+.exrow{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;margin:8px 0}
+.exrow figure{margin:0;display:flex;flex-direction:column;gap:3px;min-width:0}
+.exrow img{display:block;width:100%;height:auto;border-radius:6px;border:1px solid var(--line);background:#000}
+.exrow figcaption{font-size:11px;color:var(--muted);text-align:center}
+@media(max-width:700px){
+  dialog.enhdlg{height:100dvh;border-radius:0}
+  .enhrow{grid-template-columns:minmax(0,1fr);grid-template-areas:"h" "c" "s"}.enhc{justify-content:flex-start}
+  .enhgrid,.enhpair{grid-template-columns:minmax(0,1fr)}
+}
+.spin{display:inline-block;width:12px;height:12px;border:2px solid var(--line);border-top-color:var(--accent);border-radius:50%;animation:enhspin .8s linear infinite;vertical-align:-2px}
+@keyframes enhspin{to{transform:rotate(360deg)}}
+@media(prefers-reduced-motion:reduce){.spin{animation:none}}
+
+/* Ablauf: wo wird gerechnet (Video-Karte), im Verlauf und am Auftrag */
+.enhplan { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
+.enhsteps { display: flex; flex-wrap: wrap; gap: 6px; }
+.enhstep { white-space: normal; overflow-wrap: anywhere; }
+.enhcpu { margin: 4px 0 0 18px; padding: 0; }
+.enhcpu li { margin: 2px 0; overflow-wrap: anywhere; }
+.histwhere { overflow-wrap: anywhere; }

@@ -8,6 +8,8 @@ import (
 	"sort"
 	"sync"
 	"time"
+
+	"github.com/p5lukas/p5converter/internal/build"
 )
 
 // Max is the number of entries kept per world; older ones drop out.
@@ -22,7 +24,8 @@ type Check struct {
 // Entry is one finished job (status: done, error, canceled, skipped).
 type Entry struct {
 	ID      string    `json:"id"`
-	Kind    string    `json:"kind"` // audio | video
+	Batch   string    `json:"batch,omitempty"` // Album: gemeinsame Kennung der Lieder eines Starts (nur Audio)
+	Kind    string    `json:"kind"`            // audio | video
 	Name    string    `json:"name"`
 	Input   string    `json:"input"`
 	Output  string    `json:"output"`
@@ -39,10 +42,15 @@ type Entry struct {
 	DecoderOK bool     `json:"decoderOk,omitempty"`
 	Error     string   `json:"error,omitempty"`
 	Warnings  []string `json:"warnings,omitempty"`
-	Checks    []Check  `json:"checks,omitempty"`
-	CheckBad  bool     `json:"checkFailed,omitempty"`
-	Cmd       string   `json:"cmd,omitempty"` // only kept for errors
-	Log       []string `json:"log,omitempty"` // only kept for errors (last lines)
+	// Where: where each step ran (CPU or hardware); Fallbacks: every time a planned way did not work and another one was taken;
+	// Enhance: what the picture options decided for this file.
+	Where     []build.Place `json:"where,omitempty"`
+	Fallbacks []string      `json:"fallbacks,omitempty"`
+	Enhance   []string      `json:"enhance,omitempty"`
+	Checks    []Check       `json:"checks,omitempty"`
+	CheckBad  bool          `json:"checkFailed,omitempty"`
+	Cmd       string        `json:"cmd,omitempty"` // only kept for errors
+	Log       []string      `json:"log,omitempty"` // only kept for errors (last lines)
 }
 
 type Store struct {

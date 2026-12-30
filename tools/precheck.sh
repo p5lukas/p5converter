@@ -24,6 +24,13 @@ grep -q 'golang.org/x/sys v0.33.0' go.mod || bad "go.mod: golang.org/x/sys v0.33
 step "JavaScript-Syntax (node --check)"
 for f in web/*.js tools/*.js; do node --check "$f" || bad "Syntax $f"; done
 
+step "Nicht definierte Namen im Frontend (eslint no-undef; fehlende Importe fallen sonst erst im Browser auf)"
+if command -v eslint >/dev/null; then eslint -c tools/eslint.config.mjs web/*.js || bad "eslint no-undef"
+else echo "(eslint nicht installiert – übersprungen; die CI prüft es trotzdem)"; fi
+
+step "Shell-Skripte (sh -n)"
+for f in tools/*.sh .github/smoke.sh docker/entrypoint.sh; do sh -n "$f" || bad "Syntax $f"; done
+
 step "Logik von Audio & Untertitel (web/trkplan.js, Node-Test)"
 node tools/test-trkplan.js || bad "tools/test-trkplan.js"
 
@@ -32,6 +39,9 @@ node tools/test-quality.js || bad "tools/test-quality.js"
 
 step "Bibliothek-Scan (web/library.js, Node-Test)"
 node tools/test-library.js || bad "tools/test-library.js"
+
+step "Monatsgrafik (web/statschart.js, Node-Test)"
+node tools/test-statschart.js || bad "tools/test-statschart.js"
 
 step "Release-Text aus dem CHANGELOG (tools/release-notes.sh)"
 V="$(sed -n 's/.*Base = "\([^"]*\)".*/\1/p' internal/version/version.go)"
@@ -42,7 +52,7 @@ for f in $(grep -o 'src="[a-z0-9.-]*\.js"' web/index.html | sed 's/src="//;s/"//
   [ -f "web/$f" ] || bad "web/$f fehlt"
   grep -q "$f" web/embed.go || bad "$f steht in index.html, aber nicht in web/embed.go"
 done
-for f in $(sed -n 's#^//go:embed ##p' web/embed.go | tr ' ' '\n'); do [ -f "web/$f" ] || bad "web/embed.go nennt $f, Datei fehlt"; done
+for f in $(sed -n 's#^//go:embed ##p' web/embed.go | tr ' ' '\n'); do [ -e "web/$f" ] || bad "web/embed.go nennt $f, Datei fehlt"; done
 
 step "Versionsstellen einheitlich (version.go, CHANGELOG, news.json)"
 V=$(sed -n 's/^const Base = "\(.*\)"/\1/p' internal/version/version.go)

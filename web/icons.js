@@ -37,14 +37,15 @@ const IC = {
   lang: '<circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c3.2 3.2 3.2 14.8 0 18M12 3c-3.2 3.2-3.2 14.8 0 18"/>', // Weltkugel: Sprachen
   close: '<path d="M6 6l12 12M18 6L6 18"/>',
   reset: '<path d="M3 12a9 9 0 1 0 3-6.7"/><path d="M3 4v5h5"/>',
+  sparkle: '<path d="M10 3l1.9 5.6L17.5 10.5l-5.6 1.9L10 18l-1.9-5.6L2.5 10.5l5.6-1.9z"/><path d="M19 14l.8 2.2L22 17l-2.2.8L19 20l-.8-2.2L16 17l2.2-.8z"/>',
   rename: '<path d="M4 7h10M4 12h6M4 17h10"/><path d="M15 17l1-4 5-5 3 3-5 5z" transform="translate(-2 1) scale(.9)"/>',
 };
-function ic(name, cls) {
+export function ic(name, cls) {
   return '<svg class="ic ' + (cls || '') + '" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' + (IC[name] || '') + '</svg>';
 }
-function icon(name, cls) {
+export function icon(name, cls) {
   const s = document.createElement('span');
   s.className = 'icw'; s.innerHTML = ic(name, cls);
   return s;
 }
-document.querySelectorAll('[data-ic]').forEach(e => { e.classList.add('icw'); e.innerHTML = ic(e.dataset.ic); });
+if (typeof document !== 'undefined') document.querySelectorAll('[data-ic]').forEach(e => { e.classList.add('icw'); e.innerHTML = ic(e.dataset.ic); });

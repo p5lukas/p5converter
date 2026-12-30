@@ -1,5 +1,95 @@
 [
   {
+    "id": "v060-ueberblick",
+    "version": "0.6.0",
+    "title": "Version 0.6.0: Bild verbessern, Quick Sync zuerst, alles transparent",
+    "text": "Diese Version fasst 0.5.1 bis 0.5.14 zusammen: Bild verbessern (Ränder, Zeilensprung, Rauschen, Verläufe, HDR) mit Vorschau, Quick Sync als Hauptweg mit Filtern in der Grafikeinheit und Qualitätspaket, die Zeile „Ablauf“ vor dem Start und Rückfälle im Verlauf, Musik als Album, Verlustfrei prüfen mit Spektrogrammen, Ordner prüfen neu gestaltet und eine einfachere Karte „Name & Ziel“."
+  },
+  {
+    "id": "v0514-name-ziel",
+    "version": "0.5.14",
+    "title": "Version 0.5.14: Name & Ziel ist einfacher",
+    "text": "Statt drei sich überschneidender Fragen gibt es jetzt eine: neben dem Original speichern, in einem anderen Ordner speichern oder das Original ersetzen. Ist der Name schon vergeben, bekommt die neue Datei eine Nummer; ein Häkchen überspringt bereits umgewandelte Dateien. „Zieldatei überschreiben“ gibt es nicht mehr. Alte Voreinstellungen werden richtig übernommen, mit Hinweis."
+  },
+  {
+    "id": "v0513-quick-sync-transparenz",
+    "version": "0.5.13",
+    "title": "Version 0.5.13: Quick Sync zuerst, alles transparent",
+    "text": "Mit Quick Sync laufen schwarze Ränder entfernen, Zeilensprung beheben und leichtes Rauschen mindern jetzt in der Grafikeinheit, wenn dein Treiber sie beim Erkennen bestätigt hat. Neu ist das Quick-Sync-Qualitätspaket (mehr B-Bilder, Vorausschau und mehr) für bessere Qualität bei gleicher Größe, im Probeclip vergleichbar. Und alles ist transparent: Vor dem Start zeigt die Zeile „Ablauf“, was auf der CPU und was in der Hardware läuft, samt Grund. Im Verlauf steht jeder Rückfall und welche Schritte auf der CPU liefen."
+  },
+  {
+    "id": "v0512-bild-verbessern",
+    "version": "0.5.12",
+    "title": "Version 0.5.12: Bild verbessern",
+    "text": "Neue Karte „Bild verbessern“ beim Konvertieren von Video: schwarze Ränder entfernen, Zeilensprung beheben, Rauschen mindern, Verläufe glätten, HDR in SDR umrechnen und x265-Feintuning für Realfilm und Anime. Alles ist aus, bis du es wählst. Das Programm untersucht deine Datei und sagt, was sich lohnt; eine Vorschau zeigt Vorher und Nachher mit deiner Datei. Dazu eine Ansicht „Einfach“ und eine „Profi“ mit den einzelnen x265-Werten, und Erklärungen mit Beispielbildern."
+  },
+  {
+    "id": "v0511-verlustfrei-pruefen",
+    "version": "0.5.11",
+    "title": "Version 0.5.11: Verlustfrei prüfen",
+    "text": "In der Audio-Ansicht prüft die neue Karte „Verlustfrei prüfen“ auf Knopfdruck, ob FLAC-Dateien wirklich verlustfrei sind: umbenannte MP3, beschädigte Dateien, falsche Bittiefe und ein MP3-Abbruch im Spektrum, mit Spektrogramm und Erklärung."
+  },
+  {
+    "id": "v0510-album-schnelltest-statistik",
+    "version": "0.5.10",
+    "title": "Version 0.5.10: Alben, Schnelltest, Monatsgrafik",
+    "text": "Die Lieder eines Albums sind jetzt ein Auftrag mit einem Balken, im Verlauf ein Eintrag. In Einstellungen → Hardware misst ein Schnelltest, welcher Encoder bei dir am schnellsten ist. Und „Gewonnener Platz“ zeigt eine Grafik je Monat."
+  },
+  {
+    "id": "v059-ordner-pruefen",
+    "version": "0.5.9",
+    "title": "Version 0.5.9: „Ordner prüfen“ neu",
+    "text": "Suche, Filter (Auflösung, Codec, Ton, Quelle, Mindest-Ersparnis) und mehr Sortierungen, dazu eine Übersicht je Serie mit Quelle, Auflösung, Codec und Ton jeder Staffel."
+  },
+  {
+    "id": "v058-name-ziel",
+    "version": "0.5.8",
+    "title": "Version 0.5.8: „Name & Ziel“ einfacher",
+    "text": "Lange Dateinamen werden nicht mehr abgeschnitten (alter Name oben, neuer darunter). „Name & Ziel“ fragt nur noch nach dem Speicherort und dem Original (Behalten oder Ersetzen); „Wenn die Zieldatei schon da ist“ steht unter „Weitere Optionen“."
+  },
+  {
+    "id": "v057-quelle",
+    "version": "0.5.7",
+    "title": "Version 0.5.7: Quelldatei bei „Name & Ziel“",
+    "text": "Was mit dem Original passiert (behalten oder nach bestandener Prüfung löschen), stellst du jetzt bei „Name & Ziel“ ein, und die Zeile dort nennt es. „Überschreiben“ heißt „Zieldatei überschreiben“."
+  },
+  {
+    "id": "v056-ersetzen",
+    "version": "0.5.6",
+    "title": "Version 0.5.6: Ersetzen klappt jetzt wirklich",
+    "text": "Wer „Überschreiben“ oder „Original danach löschen“ wählt und das Ergebnis genauso heißt wie die Quelle, hat danach nur noch eine Datei im Ordner. Vorher blieben beide stehen. Ersetzt wird erst nach bestandener Prüfung."
+  },
+  {
+    "id": "v055-verlauf",
+    "version": "0.5.5",
+    "title": "Version 0.5.5: Verlauf bleibt stehen",
+    "text": "Die Verlauf-Seite wanderte bei laufenden Aufträgen alle paar Sekunden ein Stück nach oben. Das ist behoben."
+  },
+  {
+    "id": "v054-wartung",
+    "version": "0.5.4",
+    "title": "Version 0.5.4: Wartung",
+    "text": "Die Oberfläche kommt ohne Inline-Styles aus, damit ist die Sicherheitsrichtlinie strenger. Das Docker-Image gibt es auch für arm64. Zum Bedienen ändert sich nichts – die Liste steht in der CHANGELOG."
+  },
+  {
+    "id": "v053-stapel",
+    "version": "0.5.3",
+    "title": "Version 0.5.3: größere Stapel",
+    "text": "Sehr große Stapel mit tausenden Dateien lassen sich jetzt in einem Rutsch einreihen. Sonst ändert sich nichts – die Liste steht in der CHANGELOG."
+  },
+  {
+    "id": "v052-teilung",
+    "version": "0.5.2",
+    "title": "Version 0.5.2: aufgeräumt und abgesichert",
+    "text": "Die Oberfläche ist in weitere Module geteilt, der Server schickt strengere Sicherheits-Header und setzt HSTS nur über HTTPS. Zum Bedienen ändert sich nichts – die Liste steht in der CHANGELOG."
+  },
+  {
+    "id": "v051-stabil",
+    "version": "0.5.1",
+    "title": "Version 0.5.1: stabiler im Hintergrund",
+    "text": "Die Oberfläche lädt jetzt als Module, der Server beendet sich beim Neustart sauber, und Freigaben mit Symlinks führen nicht mehr nach außen. Zum Bedienen ändert sich nichts – die Liste steht in der CHANGELOG."
+  },
+  {
     "id": "v050-review-1",
     "version": "0.5.0",
     "title": "Version 0.5.0: alles durchgesehen",
